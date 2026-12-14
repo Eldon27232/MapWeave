@@ -49,6 +49,8 @@ try {
     if($LASTEXITCODE){throw 'Engine checks failed.'}
     & cargo test @common --example gamut
     if($LASTEXITCODE){throw 'Colour enumeration checks failed.'}
+    & cargo test @common --example continuous
+    if($LASTEXITCODE){throw 'Palette-limit checks failed.'}
     & "$tree/desktop/tests/run.ps1" -Compiler $Compiler
     if($LASTEXITCODE){throw 'Portable project tests failed.'}
     $measure=@('--release','--locked','--manifest-path',"$tree/verify/metrics/Cargo.toml")
@@ -81,8 +83,18 @@ try {
     $nine=Get-Content -Raw -LiteralPath "$work/nine/report.json"|ConvertFrom-Json
     if($nine.template.spec -ne 'MW9' -or ($nine.map_pixels -join 'x') -ne '195x201' -or
         $nine.replayed_pixels -ne (195*201) -or $nine.tone_mismatches -ne 0 -or
+        $nine.shadow_detail.enabled -or $nine.shadow_detail.changed_pixels -ne 0 -or
+        ($nine.color_error.views.block -join ',') -ne '2,4,8,16' -or
         $nine.color_error.p95 -lt $nine.color_error.p50 -or !(Test-Path -LiteralPath "$work/nine/error.png")){
         throw 'Invalid nine-cell projection or colour diagnostics.'
+    }
+    & "$tree/mapweave.exe" "$tree/ui/demo/original.png" --mode 1:1 --backend cpu --height 32 --distances none --shadow-detail --out "$work/shadow"
+    if($LASTEXITCODE){throw 'Shadow-detail smoke test failed.'}
+    $shadow=Get-Content -Raw -LiteralPath "$work/shadow/report.json"|ConvertFrom-Json
+    if(!$shadow.shadow_detail.enabled -or !$shadow.settings.shadow_detail -or
+        $shadow.shadow_detail.changed_pixels -le 0 -or $shadow.tone_mismatches -ne 0 -or
+        (Get-FileHash -LiteralPath "$work/shadow/original.png").Hash -ne (Get-FileHash -LiteralPath "$tree/ui/demo/original.png").Hash){
+        throw 'The shadow-detail guide must not change the calibrated reference.'
     }
     Set-Content -Encoding utf8NoBOM -LiteralPath "$tree/BUILD.txt" -Value @("MapWeave Studio $version","Commit: $commit","$hostLine",(rustc --version))
     [IO.Compression.ZipFile]::CreateFromDirectory($tree,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)

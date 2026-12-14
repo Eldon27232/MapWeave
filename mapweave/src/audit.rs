@@ -6,6 +6,7 @@ use image::{GrayImage, RgbImage};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::io::Write;
+mod views;
 
 /// Per-source-pixel ΔE_OK × 100, sampled before the preview is rounded to
 /// 8-bit sRGB. Percentiles use nearest rank, including composited padding.
@@ -20,6 +21,10 @@ pub struct ColorError {
     worst: [usize; 2],
     rms_lightness: f64,
     rms_chroma: f64,
+    rms_ab: f64,
+    chip_span_mean: f64,
+    chip_span_gt20_pct: f64,
+    views: Vec<views::View>,
     min_palette_lightness: f32,
     below_palette_pixels: u64,
     palette_codes: Vec<u8>,
@@ -49,6 +54,10 @@ fn distribution(values: &mut [f32], width: usize, totals: [f64; 3]) -> ColorErro
         worst: [at % width, at / width],
         rms_lightness: 100. * (totals[1] / count as f64).sqrt(),
         rms_chroma: 100. * (totals[2] / count as f64).sqrt(),
+        rms_ab: 0.,
+        chip_span_mean: 0.,
+        chip_span_gt20_pct: 0.,
+        views: vec![],
         min_palette_lightness: 0.,
         below_palette_pixels: 0,
         palette_codes: Vec::new(),
@@ -163,15 +172,18 @@ pub fn check(p: &Paint, img: &RgbImage, cols: &[Column], scale: usize) -> Result
         .zip(errors.par_chunks_mut(img.width() as usize))
         .enumerate()
         .map(|(z, ((rows, out), err))| {
-            let mut sums = [0f64; 4];
+            let mut sums = [0f64; 7];
             for (x, dst) in out.chunks_exact_mut(3).enumerate() {
                 let mut mean = [0.; 3];
+                let (mut lo, mut hi) = (1f32, 0f32);
                 for dx in 0..scale {
                     let xx = x * scale + dx;
                     let col = &cols[xx];
                     for dz in 0..scale {
                         let cell = col[z * scale + dz + 1];
                         let c = p.colors[cell.code as usize];
+                        lo = lo.min(c.lab[0]);
+                        hi = hi.max(c.lab[0]);
                         rows[dz * w + xx] = cell.code;
                         for (a, b) in mean.iter_mut().zip(c.lin) {
                             *a += b;
@@ -190,10 +202,16 @@ pub fn check(p: &Paint, img: &RgbImage, cols: &[Column], scale: usize) -> Result
                 sums[0] += f64::from(distance);
                 sums[1] += f64::from(target[0] - got[0]).powi(2);
                 sums[2] += f64::from(target[1].hypot(target[2]) - got[1].hypot(got[2])).powi(2);
+                sums[4] +=
+                    f64::from(target[1] - got[1]).powi(2) + f64::from(target[2] - got[2]).powi(2);
+                sums[5] += f64::from(hi - lo);
+                if hi - lo > 0.2 {
+                    sums[6] += 1.;
+                }
             }
             sums
         })
-        .reduce(|| [0f64; 4], |a, b| std::array::from_fn(|i| a[i] + b[i]));
+        .reduce(|| [0f64; 7], |a, b| std::array::from_fn(|i| a[i] + b[i]));
     let heatmap = GrayImage::from_raw(
         img.width(),
         img.height(),
@@ -206,6 +224,11 @@ pub fn check(p: &Paint, img: &RgbImage, cols: &[Column], scale: usize) -> Result
         [sums[0], sums[1], sums[2]],
     );
     error.min_palette_lightness = darkest;
+    let count = errors.len() as f64;
+    error.rms_ab = 100. * (sums[4] / count).sqrt();
+    error.chip_span_mean = 100. * sums[5] / count;
+    error.chip_span_gt20_pct = 100. * sums[6] / count;
+    error.views = views::compare(img, &indices, scale, &p.lin, &p.colors);
     error.below_palette_pixels = sums[3] as u64;
     error.palette_codes = p.codes.clone();
     Ok(Check {

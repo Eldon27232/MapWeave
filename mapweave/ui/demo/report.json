@@ -18,6 +18,8 @@
   },
   "color_error": {
     "below_palette_pixels": 1002,
+    "chip_span_gt20_pct": 27.9693603515625,
+    "chip_span_mean": 14.985827423712786,
     "heatmap_file": "error.png",
     "heatmap_step": 0.05,
     "max": 17.763776779174805,
@@ -206,8 +208,35 @@
       245,
       246
     ],
+    "rms_ab": 1.1341156828841288,
     "rms_chroma": 0.871201684396934,
     "rms_lightness": 0.7363637714818007,
+    "views": [
+      {
+        "block": 2,
+        "mean": 0.617104985843563,
+        "rms_ab": 0.7320187740089092,
+        "rms_lightness": 0.4247026204330791
+      },
+      {
+        "block": 4,
+        "mean": 0.41330042165674513,
+        "rms_ab": 0.5119725847765312,
+        "rms_lightness": 0.27519685126801874
+      },
+      {
+        "block": 8,
+        "mean": 0.30196696450694993,
+        "rms_ab": 0.40698015095939805,
+        "rms_lightness": 0.2034040769549863
+      },
+      {
+        "block": 16,
+        "mean": 0.26139290290899414,
+        "rms_ab": 0.36397280476189303,
+        "rms_lightness": 0.16942753806940428
+      }
+    ],
     "worst": [
       43,
       8
@@ -271,13 +300,13 @@
     513
   ],
   "seconds": {
-    "audit": 0.1098618,
-    "export": 0.1647675,
-    "palette": 2.1603551,
-    "preview": 0.7549509,
-    "refine": 2.3455361,
-    "solve": 3.8549724,
-    "total": 9.3952783
+    "audit": 0.0441249,
+    "export": 0.1568301,
+    "palette": 1.5295235,
+    "preview": 0.6625077,
+    "refine": 1.7845849,
+    "solve": 3.6849677000000005,
+    "total": 7.8696999
   },
   "settings": {
     "ablate": null,
@@ -299,11 +328,18 @@
     "height": 32,
     "mode": "1:4",
     "quality": "high",
+    "shadow_detail": false,
     "split": true,
     "threads": 2
   },
+  "shadow_detail": {
+    "black_l": 0.17763777077198029,
+    "changed_pixels": 0,
+    "cutoff_l": 0.4276377558708191,
+    "enabled": false
+  },
   "template": {
-    "artwork_id": "01912de9ccd0925c816c5bec19d3c078",
+    "artwork_id": "c49154b561dfe8153e9d552f73b51850",
     "file": "full.mwtemplate",
     "format_version": 1,
     "name": "富士暮色",

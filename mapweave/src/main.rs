@@ -11,6 +11,7 @@ mod nearest;
 mod palette;
 mod preview;
 mod reach;
+mod shadow;
 mod solve;
 mod template;
 
@@ -36,6 +37,7 @@ struct Config {
     height: u16,
     backend: String,
     accuracy: f32,
+    shadow_detail: bool,
     cost_weight: f32,
     costs: BTreeMap<String, f32>,
     allow: Vec<String>,
@@ -58,6 +60,7 @@ impl Default for Config {
             height: 32,
             backend: "auto".into(),
             accuracy: 0.70,
+            shadow_detail: false,
             cost_weight: 0.,
             costs: BTreeMap::new(),
             allow: Vec::new(),
@@ -79,6 +82,7 @@ mapweave --demo [--size 64x64] [--out DIR]
   --crop X,Y,W,H         配合 --frame，输入图像素坐标，可用小数，画外透明留白
   --filter lanczos3|nearest   配合 --frame，线性光 Lanczos3（默认）/ 最近邻
   --exposure EV  --contrast C  --saturation S    曝光、对比度和饱和度
+  --shadow-detail         保留暗部色彩；阴影会变亮，色差仍按原目标统计
   --ablate N             复现 0.5 初排，CDBS 平滑惩罚保留 N%（0..100）
   --baseline04           搭配 --ablate，使用 0.4 初排和候选限制
   --backend auto|cpu|vulkan    1:4 近邻预计算后端
@@ -194,11 +198,12 @@ fn generate(
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let start = Instant::now();
     stage("palette");
+    let (guide, shadow) = shadow::guide(p, img, c.shadow_detail);
     let fidelity_mode = scale == 3 || (scale == 2 && c.quality == "ultra");
     let table = if scale == 2 && !fidelity_mode {
         let mut index = mixing::Table::build(p, &c.backend)?;
         if c.quality == "high" && !c.baseline04 {
-            index.highlights = highlights::plans(p, img);
+            index.highlights = highlights::plans(p, &guide);
         }
         Some(index)
     } else {
@@ -209,23 +214,24 @@ fn generate(
     eprintln!("{mode} | {backend} | palette {:.3}s", lut_time);
     stage("solve");
     let (mut cols, fidelity): (Vec<_>, Option<solve::FidelityReport>) = if fidelity_mode {
-        let (v, report) = solve::fidelity(p, img, scale, c.quality == "ultra")?;
+        let (v, report) = solve::fidelity(p, &guide, scale, c.quality == "ultra")?;
         (v, Some(report))
     } else {
-        (solve::solve(p, img, table.as_ref()), None)
+        (solve::solve(p, &guide, table.as_ref()), None)
     };
     let solve_time = start.elapsed().as_secs_f64() - lut_time;
     eprintln!("layout {:.3}s", solve_time);
     let refining = Instant::now();
     let stats = if let Some(table) = table.as_ref().filter(|_| c.quality == "high") {
         stage("refine");
-        Some(cdbs::refine(p, img, table, &mut cols))
+        Some(cdbs::refine(p, &guide, table, &mut cols))
     } else {
         None
     };
     let refine_time = refining.elapsed().as_secs_f64();
     let highlight_colors = table.as_ref().map_or(0, |t| t.highlights.len());
     drop(table);
+    drop(guide); // The audit, heat map and A/B reference always use the original target.
     if let Some(s) = &stats {
         eprintln!(
             "CDBS {:.3}s | {} replacements, {} pairs, {} groups, {} swaps | energy {:.6} -> {:.6}",
@@ -290,7 +296,7 @@ fn generate(
         "available_colors":p.codes.len(),"waterlogged_leaves":check.water,
         "mean_oklab_distance_x100":check.delta,"replayed_pixels":w*(len-1),"tone_mismatches":0,
         "quality":if scale>1{c.quality.as_str()}else{"standard"},"cdbs":stats,"fidelity":fidelity,
-        "color_error":check.error, "input": art.input,
+        "color_error":check.error, "input": art.input, "shadow_detail": shadow,
         "highlight_colors":highlight_colors,
         "seconds":{"palette":lut_time,"solve":solve_time,"refine":refine_time,"audit":audit_time,"export":export_time,"preview":preview_time,"total":elapsed},
         "settings":c
@@ -349,6 +355,8 @@ fn run() -> Result<(), String> {
             "--exposure" => cfg.tone.get_or_insert_default().exposure = number(val()?)?,
             "--contrast" => cfg.tone.get_or_insert_default().contrast = number(val()?)?,
             "--saturation" => cfg.tone.get_or_insert_default().saturation = number(val()?)?,
+            "--shadow-detail" => cfg.shadow_detail = true,
+            "--no-shadow-detail" => cfg.shadow_detail = false,
             "--split" => cfg.split = true,
             "--mode" => cfg.mode = val()?.to_string(),
             "--quality" => cfg.quality = val()?.to_string(),
