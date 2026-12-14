@@ -2,7 +2,8 @@
 //! group mean. We work in a short-range, opponent-weighted surrogate
 //! of the reconstruction energy. A swap updates the two exact gradient
 //! columns of this model, not a pairwise color-distance heuristic.
-use super::{Chips, Lab, Paint, Plan};
+use super::{Chips, Lab, Paint, Plan, recipe::derivative};
+use arachne_core::color::oklab_to_linear;
 use arachne_core::metric::{Viewing, opponent_kernels};
 use rayon::prelude::*;
 
@@ -30,11 +31,12 @@ fn weighted([l, a, b]: Lab) -> V {
 
 struct Filter {
     palette: [V; 256],
+    lin: Option<[Lab; 256]>,
     axis: [V; 3],
     coupling: [[V; 9]; 9],
 }
 impl Filter {
-    fn new(p: &Paint, s: usize) -> Self {
+    fn new(p: &Paint, s: usize, improved: bool) -> Self {
         let mut axis = [[0.; 4]; 3];
         for &distance in &p.views {
             for (c, kernel) in opponent_kernels(Viewing::framed(distance), 4)
@@ -68,6 +70,14 @@ impl Filter {
                 *weight /= p.views.len() as f32;
             }
         }
+        if improved {
+            let factor = if s == 2 { 0.44 } else { 0.22 };
+            for i in 1..s {
+                for v in axis[i].iter_mut() {
+                    *v = factor * *v + (1. - factor) * (1. - i as f32 / s as f32);
+                }
+            }
+        }
         let mut coupling = [[[0.; 4]; 9]; 9];
         for i in 0..s * s {
             for j in 0..s * s {
@@ -75,12 +85,13 @@ impl Filter {
             }
         }
         Self {
+            lin: improved.then(|| p.colors.map(|c| c.lin)),
             palette: p.colors.map(|c| weighted(c.lab)),
             axis,
             coupling,
         }
     }
-    fn optimize<const S: usize>(&self, ids: &mut Chips, patch: &[V; 49]) {
+    fn optimize<const S: usize>(&self, ids: &mut Chips, patch: &[V; 49], mut vals: [V; 9]) {
         // Radius S-1; the (3S-2)² patch reaches into all eight neighbors.
         let r = S - 1;
         let edge = 3 * S - 2;
@@ -106,7 +117,7 @@ impl Filter {
                 gradient[y * S + x] = a;
             }
         }
-        let mut vals = ids.map(|id| self.palette[id as usize]);
+
         for _ in 0..S {
             let mut best = -1e-9;
             let mut pair = None;
@@ -146,6 +157,15 @@ impl Filter {
             return ids;
         }
         let mut patch = [[0.; 4]; 49];
+        let t = plans[labels[z * w + x] as usize].lab;
+        let mut vals = ids.map(|id| self.palette[id as usize]);
+        let apply = |v: Lab| {
+            let [l, a, b] = derivative(t, v);
+            [l, 0.85 * a, 0.85 * b, 0.]
+        };
+        if let Some(lin) = &self.lin {
+            vals = ids.map(|id| apply(lin[id as usize]))
+        }
         for j in 0..3 {
             for i in 0..3 {
                 let xx = (x + i).wrapping_sub(1);
@@ -157,17 +177,27 @@ impl Filter {
                     continue;
                 }
                 let index = (z + j - 1) * w + xx;
-                let t = weighted(plans[labels[index] as usize].lab);
+                let lab = plans[labels[index] as usize].lab;
+                let t = if self.lin.is_some() {
+                    apply(oklab_to_linear(lab))
+                } else {
+                    weighted(lab)
+                };
                 for py in usize::from(j == 0)..S - usize::from(j == 2) {
                     let y = j * S + py - 1;
                     for px in usize::from(i == 0)..S - usize::from(i == 2) {
                         let id = chips[py * S + px];
-                        patch[7 * y + i * S + px - 1] = sub(self.palette[id as usize], t);
+                        let value = if let Some(lin) = &self.lin {
+                            apply(lin[id as usize])
+                        } else {
+                            self.palette[id as usize]
+                        };
+                        patch[7 * y + i * S + px - 1] = sub(value, t);
                     }
                 }
             }
         }
-        self.optimize::<S>(&mut ids, &patch);
+        self.optimize::<S>(&mut ids, &patch, vals);
         ids
     }
 }
@@ -179,8 +209,9 @@ pub(super) fn arrange(
     plans: &[Plan],
     w: usize,
     passes: usize,
+    improved: bool,
 ) {
-    let filter = Filter::new(p, scale);
+    let filter = Filter::new(p, scale, improved);
     for pass in 0..passes {
         for i in 0..3 {
             let offset = (i + pass) % 3;

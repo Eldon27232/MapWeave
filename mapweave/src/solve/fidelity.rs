@@ -18,10 +18,15 @@ use recipe::Plan;
 
 mod cloud;
 mod fit;
+#[cfg(test)]
+mod floor;
+mod multiscale;
 mod order;
+mod parity;
 mod recipe;
 #[cfg(test)]
 mod tests;
+mod transport;
 type Chips = [u8; 9];
 
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +34,8 @@ struct Quality {
     grain: f32,
     extremes: f32,
     ultra: bool,
+    flash: f32,
+    chroma: f32,
 }
 impl Quality {
     fn new(p: &Paint, ultra: bool) -> Self {
@@ -36,10 +43,24 @@ impl Quality {
         // Grain and isolated flashes get a soft cost rather than an
         // eligibility cutoff. Keep a small tie-breaker at accuracy 1.
         Self {
-            grain: 0.009 * a * a + 0.00006,
+            grain: (0.009 * a * a + 0.00006) * if ultra { 0.045 } else { 1. },
             extremes: 0.065 * a,
             ultra,
+            flash: if ultra { 0.0012 * a } else { 0. },
+            chroma: if ultra { 0.45 } else { 0.28 },
         }
+    }
+    fn for_scale(p: &Paint, ultra: bool, scale: usize) -> Self {
+        let mut q = Self::new(p, ultra);
+        if ultra && scale == 2 {
+            // A 2x2 footprint leaves less room to cancel an isolated
+            // chromatic chip. Prefer a balanced palette at similar error.
+            let a = 1. - p.accuracy;
+            q.grain = (0.009 * a * a + 0.00006) * 0.019;
+            q.flash = 0.00056 * a;
+            q.chroma = 4.5;
+        }
+        q
     }
     #[inline(always)]
     fn charge(self, p: &Paint, ids: &[u8], mean: Lab) -> f32 {
@@ -51,20 +72,19 @@ impl Quality {
             let c = &p.colors[id as usize];
             let d: Lab = std::array::from_fn(|i| c.lab[i] - mean[i]);
             cost += c.penalty;
-            rough += d[0] * d[0] + 0.28 * (d[1] * d[1] + d[2] * d[2]);
+            rough += d[0] * d[0] + self.chroma * (d[1] * d[1] + d[2] * d[2]);
             lo = lo.min(c.lab[0]);
             hi = hi.max(c.lab[0]);
         }
         (cost + self.grain * rough) / ids.len() as f32
             + self.extremes * (hi - lo - 0.35).max(0.).powi(2)
+            + self.flash * (hi - lo - 0.14).max(0.).powi(2)
     }
 }
 // Pick one complete recipe, then vary orientation without changing
 // its linear-light mean. order::arrange refines this initial permutation.
-fn spread(plan: &Plan, x: usize, z: usize, s: usize) -> Chips {
+fn spread(c: Chips, x: usize, z: usize, s: usize) -> Chips {
     const ORDER: [[usize; 9]; 2] = [[0, 2, 3, 1, 0, 0, 0, 0, 0], [0, 7, 3, 5, 2, 8, 4, 6, 1]];
-    let r = blue::rank(x, z, 583);
-    let c = plan.choices[plan.cuts.partition_point(|&cut| r >= cut)];
     let v = blue::rank(x, z, 1461);
     let mut out = [0; 9];
     for j in 0..s {
@@ -102,7 +122,7 @@ pub fn fidelity(
     if !(2..=3).contains(&scale) || img.width() == 0 || img.height() == 0 {
         return Err("高保真求解要求非空图像与 1:4 或 1:9 模式".into());
     }
-    let q = Quality::new(p, ultra);
+    let q = Quality::for_scale(p, ultra, scale);
     let width = img.width() as usize;
     let (keys, labels) = dictionary(img);
     eprintln!(
@@ -110,8 +130,9 @@ pub fn fidelity(
         keys.len(),
         p.codes.len()
     );
-    let (plans, recipes) = recipe::plan(p, q, &keys, scale)?;
+    let (mut plans, recipes) = recipe::plan(p, q, &keys, scale)?;
     eprintln!("fidelity | indexed {recipes} recipes");
+    let selected = ultra.then(|| multiscale::select(p, &plans, &labels, &keys, width, scale));
     drop(keys);
     let passes = if ultra { 2 } else { 1 };
     eprintln!("fidelity | {passes} texture passes");
@@ -122,9 +143,27 @@ pub fn fidelity(
         .zip(&labels)
         .enumerate()
         .for_each(|(i, (dst, &k))| {
-            *dst = spread(&plans[k as usize], i % width, i / width, scale);
+            let plan = &plans[k as usize];
+            let (x, z) = (i % width, i / width);
+            let ink = if let Some(picks) = &selected {
+                plan.arms[picks[i] as usize].ink
+            } else {
+                let r = blue::rank(x, z, 583);
+                plan.choices[plan.cuts.partition_point(|&cut| r >= cut)]
+            };
+            *dst = spread(ink, x, z, scale);
         });
-    order::arrange(p, scale, &mut map, &labels, &plans, width, passes);
+    drop(selected);
+    if ultra {
+        for plan in &mut plans {
+            plan.arms = Box::default();
+        }
+        transport::assign(p, scale, &mut map[width..limit], &labels, &plans, width);
+    }
+    order::arrange(p, scale, &mut map, &labels, &plans, width, passes, ultra);
+    if ultra {
+        parity::cancel(p, scale, &mut map[width..limit], &labels, &plans, width);
+    }
     eprintln!("fidelity | fitting feasible columns");
     let (cols, constrained_groups) =
         fit::columns(p, q, scale, width, &map[width..limit], &labels, &plans)?;

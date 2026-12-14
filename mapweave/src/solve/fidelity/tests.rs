@@ -153,3 +153,83 @@ fn cost_is_not_lost_when_optimizing_combined_recipes() {
         assert!(check.indices.as_raw().iter().all(|code| code >> 2 == 11));
     }
 }
+
+// A perfectly phase-locked pattern is the adversarial case. Verify
+// conservation of each footprint rather than just global counts.
+#[test]
+fn parity_feedback_cancels_stripes_without_changing_any_mixture() {
+    use super::{Plan, parity};
+    let p = limited(3);
+    let white = *p
+        .codes
+        .iter()
+        .max_by(|&&a, &&b| p.colors[a as usize].lab[0].total_cmp(&p.colors[b as usize].lab[0]))
+        .unwrap();
+    let black = *p
+        .codes
+        .iter()
+        .min_by(|&&a, &&b| p.colors[a as usize].lab[0].total_cmp(&p.colors[b as usize].lab[0]))
+        .unwrap();
+    let w = 21;
+    let h = 15;
+    let ids = [white, black, white, black, 0, 0, 0, 0, 0];
+    let mut map = vec![ids; w * h];
+    let contrast = |map: &[[u8; 9]]| {
+        map.iter()
+            .map(|cell| {
+                cell[..4]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| {
+                        let v = p.colors[v as usize].lab[0];
+                        if i % 2 == 0 { v } else { -v }
+                    })
+                    .sum::<f32>()
+            })
+            .sum::<f32>()
+            .abs()
+    };
+    let before = contrast(&map);
+    parity::cancel(&p, 2, &mut map, &vec![0; w * h], &[Plan::default()], w);
+    assert!(before > 0. && contrast(&map) < before * 0.5);
+    let mut expected = ids;
+    expected.sort_unstable();
+    for mut group in map {
+        group.sort_unstable();
+        assert_eq!(expected, group);
+    }
+}
+
+#[test]
+fn transport_is_local_and_reduces_point_errors_on_partial_windows() {
+    use super::{Plan, transport};
+    let p = limited(10);
+    let ids = [p.codes[0], p.codes[p.codes.len() - 1]];
+    let plans = ids.map(|v| Plan {
+        lab: p.colors[v as usize].lab,
+        ..Default::default()
+    });
+    let w: usize = 19;
+    let h: usize = 11;
+    let labels: Vec<u32> = (0..w * h).map(|i| (i % w % 2) as u32).collect();
+    let mut map: Vec<_> = labels.iter().map(|&k| [ids[1 - k as usize]; 9]).collect();
+    let errors = |map: &[[u8; 9]]| {
+        labels
+            .iter()
+            .zip(map)
+            .filter(|(k, cell)| ids[**k as usize] != cell[0])
+            .count()
+    };
+    let histogram = |map: &[[u8; 9]]| {
+        let mut counts = vec![0; w.div_ceil(8) * h.div_ceil(8)];
+        for (i, cell) in map.iter().enumerate() {
+            let loc = i / w / 8 * w.div_ceil(8) + i % w / 8;
+            counts[loc] += usize::from(cell[0] == ids[0]);
+        }
+        counts
+    };
+    let before = (errors(&map), histogram(&map));
+    transport::assign(&p, 3, &mut map, &labels, &plans, w);
+    assert!(errors(&map) < before.0);
+    assert_eq!(histogram(&map), before.1);
+}

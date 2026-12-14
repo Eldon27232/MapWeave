@@ -4,11 +4,14 @@ use super::{Chips, Lab, Paint, Quality, distance};
 use arachne_core::color::linear_to_oklab;
 use rayon::prelude::*;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub(super) struct Plan {
     pub choices: [Chips; 4],
     pub cuts: [u32; 3],
     pub lab: Lab,
+    pub arms: Box<[super::multiscale::Arm]>,
+    pub prior: [u8; 4],
+    pub strength: f32,
 }
 #[derive(Clone, Copy)]
 struct Entry {
@@ -16,6 +19,7 @@ struct Entry {
     lab: Lab,
     score: f32,
 }
+mod frontier;
 const KEEP: usize = 10;
 struct Pool {
     t: Lab,
@@ -53,6 +57,25 @@ impl Pool {
         let c = self.t[1].hypot(self.t[2]);
         let saturation = ((c - 0.035) / 0.12).clamp(0., 1.);
         let sparse = (e / 0.015).clamp(0., 1.);
+        let mut out = Plan {
+            lab: self.t,
+            cuts: [u32::MAX; 3],
+            ..Default::default()
+        };
+        if q.ultra {
+            let near: Vec<_> = self
+                .near
+                .iter()
+                .take_while(|v| v.ids[0] != 0)
+                .map(|v| (v.ids, v.lab))
+                .collect();
+            out.arms = super::multiscale::supports(p, q, k, self.t, &near);
+            out.strength =
+                (((c - 0.055) / 0.075).clamp(0., 1.) * ((e - 0.002) / 0.009).clamp(0., 1.)).sqrt();
+            if out.strength <= 0. {
+                return out;
+            }
+        }
         // Control low-frequency bias more strongly where the palette is
         // sparse and chromatic; constrain the pointwise spread separately.
         let chroma = saturation * sparse;
@@ -230,11 +253,6 @@ impl Pool {
                 weights[count] = 0.;
             }
         }
-        let mut out = Plan {
-            lab: self.t,
-            cuts: [u32::MAX; 3],
-            ..Default::default()
-        };
         let mut sum = 0.;
         for i in 0..count {
             let mut ids = sites[active[i]].ids;
@@ -252,6 +270,27 @@ impl Pool {
         for i in count..4 {
             out.choices[i] = out.choices[count - 1];
         }
+        if q.ultra {
+            let mut arms = out.arms.into_vec();
+            for i in 0..4 {
+                let ids = out.choices[i];
+                let index = arms.iter().position(|v| v.ink == ids).unwrap_or_else(|| {
+                    let lin = sites[active[i.min(count - 1)]].lin;
+                    arms.push(super::multiscale::Arm::new(
+                        p,
+                        q,
+                        ids,
+                        lin,
+                        linear_to_oklab(lin),
+                        self.t,
+                        k,
+                    ));
+                    arms.len() - 1
+                });
+                out.prior[i] = index as u8;
+            }
+            out.arms = arms.into_boxed_slice();
+        }
         out
     }
 }
@@ -265,7 +304,7 @@ struct Site {
 // Jacobian of OKLab at the base mean, applied to a linear RGB direction.
 // A tangent only proposes a mixing ratio; acceptance uses the nonlinear
 // transform of the actual linear-light interpolation.
-fn derivative([l, a, b]: Lab, [r, g, v]: Lab) -> Lab {
+pub(super) fn derivative([l, a, b]: Lab, [r, g, v]: Lab) -> Lab {
     let root = [
         l + 0.39633778 * a + 0.21580376 * b,
         l - 0.105561346 * a - 0.06385417 * b,
@@ -309,8 +348,11 @@ fn residual(t: Lab, a: Lab, terms: f32) -> Lab {
     // Negative channels are clipped only for this proposal lookup.
     linear_to_oklab(std::array::from_fn(|k| (9. * t[k] - a[k]) / terms))
 }
-fn nine(p: &Paint, q: Quality, cloud: &Cloud, lin: Lab, t: Lab) -> Plan {
+fn nine(p: &Paint, q: Quality, cloud: &Cloud, lin: Lab, t: Lab, extra: &frontier::Index) -> Plan {
     let mut pool = Pool::new(t);
+    if q.ultra && extra.seed(p, t, lin, &mut pool) {
+        return pool.finish(p, q, 9);
+    }
     let start = cloud.nearest::<8>(t);
     let first = if q.ultra { 8 } else { 3 };
     let second = if q.ultra { 3 } else { 1 };
@@ -415,6 +457,9 @@ fn nine(p: &Paint, q: Quality, cloud: &Cloud, lin: Lab, t: Lab) -> Plan {
             }
         }
     }
+    if q.ultra {
+        frontier::improve(p, q, cloud, lin, t, &mut pool, extra);
+    }
     pool.finish(p, q, 9)
 }
 pub(super) fn plan(
@@ -426,22 +471,36 @@ pub(super) fn plan(
     let m = p.codes.len();
     if scale == 3 {
         let cloud = Cloud::partition::<3>(p, q, 0, m)?;
+        let extra = frontier::Index::new(p, q, keys);
         let plans = keys
             .par_iter()
             .map(|rgb| {
                 let lin = rgb.map(|c| p.lin[c as usize]);
-                nine(p, q, &cloud, lin, linear_to_oklab(lin))
+                nine(p, q, &cloud, lin, linear_to_oklab(lin), &extra)
             })
             .collect();
         return Ok((plans, cloud::count(m, 3)));
     }
+    let targets: Vec<_> = keys.iter().map(|&rgb| p.target(rgb)).collect();
+    let hits = search_four::<KEEP>(p, q, &targets)?;
+    let plans = hits
+        .par_iter()
+        .zip(&targets)
+        .map(|(items, &t)| four(p, q, t, items))
+        .collect();
+    Ok((plans, cloud::count(m, 4)))
+}
+pub(super) fn search_four<const K: usize>(
+    p: &Paint,
+    q: Quality,
+    targets: &[Lab],
+) -> Result<Vec<[Candidate; K]>, String> {
     // Exact top-k across pages: every discarded item lost to K other
     // candidates already encountered. Equal-distance ties use ink IDs.
     const PAGE: usize = 3_000_000;
-    let targets: Vec<_> = keys.iter().map(|&rgb| p.target(rgb)).collect();
-    let mut hits = vec![[Candidate::EMPTY; KEEP]; keys.len()];
+    let m = p.codes.len();
+    let mut hits = vec![[Candidate::EMPTY; K]; targets.len()];
     let mut start = 0;
-    let total = cloud::count(m, 4);
     while start < m {
         let mut end = start + 1;
         while end < m && cloud::count(m - start, 4) - cloud::count(m - end - 1, 4) <= PAGE {
@@ -449,14 +508,9 @@ pub(super) fn plan(
         }
         let cloud = Cloud::partition::<4>(p, q, start, end)?;
         hits.par_iter_mut()
-            .zip(&targets)
+            .zip(targets)
             .for_each(|(items, &t)| cloud.update(t, items));
         start = end;
     }
-    let plans = hits
-        .par_iter()
-        .zip(&targets)
-        .map(|(items, &t)| four(p, q, t, items))
-        .collect();
-    Ok((plans, total))
+    Ok(hits)
 }

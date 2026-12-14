@@ -108,6 +108,57 @@ impl Line<'_> {
         Ok(super::super::heights(self.p, &ids))
     }
 }
+
+// Before editing any color, try an assignment that is legal for all
+// columns of this group. A tentative prefix is only a hint; the final
+// per-column interval check below remains authoritative.
+fn rearrange(p: &Paint, s: usize, groups: &mut [Chips]) {
+    let all = Range { lo: 0, hi: p.max_y };
+    let mut current = [all; 3];
+    for chips in groups {
+        let step = |x: usize, ids: &Chips| {
+            let mut state = current[x];
+            for i in 0..s {
+                state = state.step(ids[i * s + x], p.max_y)?
+            }
+            Some(state)
+        };
+        let mut next: [Option<Range>; 3] =
+            std::array::from_fn(|i| if i < s { step(i, chips) } else { Some(all) });
+        if next.iter().any(Option::is_none) {
+            let mut best = f32::INFINITY;
+            let mut winner = None;
+            for i in 0..s * s - 1 {
+                for j in i + 1..s * s {
+                    let a = chips[i];
+                    let b = chips[j];
+                    if a == b || (a & 3 == b & 3 && !wet(a) && !wet(b)) {
+                        continue;
+                    }
+                    let cost = distance(p.colors[a as usize].lab, p.colors[b as usize].lab);
+                    if cost >= best {
+                        continue;
+                    }
+                    let mut alt = *chips;
+                    alt.swap(i, j);
+                    let mut proposal = next;
+                    proposal[i % s] = step(i % s, &alt);
+                    proposal[j % s] = step(j % s, &alt);
+                    if proposal.iter().all(Option::is_some) {
+                        best = cost;
+                        winner = Some((alt, proposal));
+                    }
+                }
+            }
+            if let Some((alt, proposal)) = winner {
+                *chips = alt;
+                next = proposal;
+            }
+        }
+        current = next.map(|v| v.unwrap_or(all));
+    }
+}
+
 pub(super) fn columns(
     p: &Paint,
     q: Quality,
@@ -124,6 +175,9 @@ pub(super) fn columns(
         .enumerate()
         .map(|(x, output)| {
             let mut groups: Vec<_> = (0..h).map(|z| map[z * w + x]).collect();
+            if q.ultra {
+                rearrange(p, s, &mut groups);
+            }
             let target: Vec<_> = (0..h)
                 .map(|z| plans[labels[z * w + x] as usize].lab)
                 .collect();

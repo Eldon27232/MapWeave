@@ -180,10 +180,13 @@ impl Cloud {
             .map_err(|_| "高保真配方索引内存不足，请减少启用的材料或使用 1:4 high")?;
         points.resize(len, Point::default());
         populate::<N>(&mut points, p, q, start, end);
-        let leaves = len.div_ceil(LEAF).next_power_of_two();
+        Ok(Self::from_points(points))
+    }
+    pub(super) fn from_points(mut points: Vec<Point>) -> Self {
+        let leaves = points.len().div_ceil(LEAF).next_power_of_two();
         let mut nodes = vec![Bounds::default(); 2 * leaves - 1];
         build(&mut points, &mut nodes, 0);
-        Ok(Self { points, nodes })
+        Self { points, nodes }
     }
     pub fn update<const K: usize>(&self, t: Lab, hits: &mut [Candidate; K]) {
         if self.nodes[0].lower(t) <= hits[K - 1].score {
