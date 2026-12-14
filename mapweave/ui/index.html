@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MapWeave Studio 0.7.0</title><link rel="icon" href="logo.svg"><link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="logo.svg" width="33" alt="">MapWeave</div>
+  <span class="rule"></span>
+  <div class="filename"><span id="name">富士暮色.png</span><span id="example">示例</span></div>
+  <div class="push"></div>
+  <button class="icon" id="help" title="使用帮助 · F1" aria-label="使用帮助" data-icon="help"></button>
+  <button id="open" class="outlined" data-icon="open" title="打开图片 · Ctrl+O">打开图片</button>
+  <button id="save" class="accent" data-icon="export" title="保存投影或全部结果 · Ctrl+S">导出投影</button>
+</header>
+<main>
+<section id="workspace">
+  <nav>
+    <div id="views">
+      <button data-view="original" data-icon="picture">原图</button>
+      <button data-view="map" data-icon="pixels">地图像素</button>
+      <button class="active" data-view="mixed" data-icon="mix">空间混色</button>
+      <button data-view="relief" data-icon="cube">三维结构</button>
+    </div>
+    <div class="push"></div>
+    <button id="compare" data-icon="compare" title="选择参照图，拖动分隔线对比 · C">对比</button>
+    <button id="grid" data-icon="grid" title="定位地图和检查方块，右键居中锁定 · G">分格</button>
+    <span class="rule"></span>
+    <button class="icon" id="focus" data-icon="expand" title="专注视图 · F" aria-label="专注视图"></button>
+  </nav>
+  <div id="canvasArea">
+    <div id="viewControls">
+      <div id="versions" class="mini" hidden><button data-mode="1:1">1:1</button><button data-mode="1:4">1:4</button></div>
+      <form id="tileBox" class="mini" hidden>
+        <button type="button" id="prevTile" class="icon" data-icon="next" aria-label="上一张地图" title="上一张地图 · ["></button>
+        <label>行<input id="tileRow" type="number" min="1" value="1" required></label>
+        <label>列<input id="tileCol" type="number" min="1" value="1" required></label>
+        <button type="submit" id="locate" title="按行列定位地图 · Enter">定位</button>
+        <button type="button" id="nextTile" class="icon" data-icon="next" aria-label="下一张地图" title="下一张地图 · ]"></button>
+      </form>
+      <label class="mini" id="referenceBox" hidden>左侧<select id="reference" title="选择左侧参照图"></select></label>
+      <label class="mini" id="distanceBox"><i data-icon="eye"></i><select id="distance" title="观看距离"><option value="mixed">线性混色</option></select></label>
+      <button class="mini" id="topView" title="切换正北俯视与斜视 · T" hidden>俯视</button>
+      <label class="mini" id="layerBox" hidden>显示至 <input type="range" id="layer" min="0" max="31" value="31"><span id="level">Y 31</span></label>
+    </div>
+    <div id="surface">
+      <canvas id="sheet" aria-label="地图画预览"></canvas>
+      <img id="preview" hidden alt=""><img id="before" hidden alt="">
+      <canvas id="lines" hidden></canvas>
+      <div id="divider" role="slider" aria-label="左侧参照图占比" aria-valuemin="0" aria-valuemax="100" tabindex="0" hidden><b>‹ ›</b></div>
+      <div id="beforeLabel" class="flag left" hidden></div><div id="afterLabel" class="flag right" hidden></div>
+    </div>
+    <canvas id="space" hidden></canvas>
+    <div id="instructions" hidden><strong></strong>左键旋转　右键平移　滚轮缩放</div>
+    <section id="probe" class="mini" hidden>
+      <div class="row"><strong id="probeTile"></strong><span id="probeSize"></span><span class="push"></span><span id="probeState"></span></div>
+      <div id="probeSummary"></div>
+      <div id="probePosition"></div>
+      <div id="probeBlock" class="row"><b class="square"></b><span></span></div>
+    </section>
+    <div id="overview" class="mini" hidden title="点击或拖动以平移画面"><canvas></canvas><div></div></div>
+    <div id="previewMessage" role="status" hidden></div>
+    <div id="zoomBar" class="mini">
+      <button class="icon" id="less" data-icon="minus" title="缩小"></button>
+      <button id="zoom" title="实际像素 · 1">100%</button>
+      <button class="icon" id="more" data-icon="plus" title="放大"></button>
+      <span class="rule"></span><button class="icon" id="fit" data-icon="fit" title="适应窗口 · 0"></button>
+    </div>
+    <div id="pending" hidden><div class="busyBox"><div class="row"><i class="spinner"></i><strong id="activity">正在生成</strong><span class="push"></span><span id="elapsed"></span></div>
+      <div class="meter"><div></div></div><div class="row"><span id="detail"></span><button id="cancel">取消</button></div></div></div>
+  </div>
+</section>
+<aside>
+  <div class="asideTop row"><h2 data-icon="tune">生成设置</h2><span class="push"></span><button id="reset" data-icon="reset" title="恢复默认参数">重置</button></div>
+  <div id="options">
+    <div class="block">
+      <label>采样模式</label>
+      <div id="sampling" class="segment">
+        <button data-value="1:1">1:1 标准</button><button class="active" data-value="1:4">1:4 超采样</button><button data-value="both">两种</button>
+      </div>
+      <div class="hint row" id="dimensions"></div>
+      <div class="hint" id="tilePlan"></div>
+      <div id="qualityRow" class="row control">
+        <label for="quality">1:4 求解方式</label><span class="push"></span>
+        <select id="quality" title="高质量模式会跨像素组搜索并同步检查高度限制，计算时间更长。">
+          <option value="high">高质量 · CDBS</option><option value="fast">快速</option>
+        </select>
+      </div>
+      <div class="control">
+        <div class="row"><label for="height">高度上限</label><span class="push"></span><div class="number"><input id="height" type="number" min="1" max="384" value="32" title="可输入 1 至 384 层，1 层为平面"><span>层</span></div></div>
+        <input type="range" min="1" max="128" value="32" id="heightRange" aria-label="高度上限"><div class="ends"><span>1 层</span><span id="highEnd">128 层</span></div>
+      </div>
+      <div class="control">
+        <div class="row"><label for="precision">色彩精度</label><span class="push"></span><div class="number"><input type="number" min="0" max="100" value="70" id="precision"><span>%</span></div></div>
+        <input type="range" min="0" max="100" value="70" id="precisionRange" aria-label="色彩精度"><div class="ends"><span>更平滑</span><span>更精准</span></div>
+      </div>
+    </div>
+    <div class="block">
+      <button id="materials" class="row"><span>可用材料</span><span class="push"></span><span id="matCount"></span><i data-icon="next"></i></button>
+      <button id="swatches" title="调整方块种类与单价"></button>
+      <label class="row toggle">启用水色 <i data-icon="info" title="用 1、5、10 层含水橡树树叶实现水色，需要逐格注水。"></i><span class="push"></span><input id="water" type="checkbox" checked></label>
+      <label class="row toggle">按材料拆分投影 <i data-icon="info" title="保留完整投影。按材料生成同原点、原高度的子投影，单文件 XZ 范围不超过 1920×1080 格。"></i><span class="push"></span><input id="split" type="checkbox" checked></label>
+    </div>
+    <div class="block">
+      <div class="row"><label for="backend">计算后端</label><span class="push"></span><select id="backend"><option value="auto">自动选择</option><option value="vulkan">Vulkan</option><option value="cpu">CPU</option></select></div>
+      <button class="row" id="advanced" data-icon="settings">高级设置<span class="push"></span><i data-icon="next"></i></button>
+    </div>
+  </div>
+  <div class="bottom"><button class="accent" id="run" data-icon="spark">生成地图画</button></div>
+</aside>
+</main>
+<footer>
+  <div class="row" id="status"><b></b><span>载入中</span></div><span class="rule"></span>
+  <div data-icon="size" id="size" title="实际地图像素"></div><button data-icon="tiles" id="tiles" title="地图分格与定位 · G" hidden></button><div id="levels" title="实际建造高度"></div>
+  <button data-icon="blocks" id="stats" title="查看用料和生成信息"></button>
+  <span class="push"></span>
+  <div data-icon="chip" id="engine"></div><span class="rule"></span><div>Java 26.1.2</div>
+</footer>
+<dialog id="listDlg" class="wide">
+ <div class="dialogHead"><h2 data-icon="blocks">方块材料</h2><span class="push"></span>
+  <button class="outlined" id="importMaterials" data-icon="open" title="从 JSON 读取勾选、单价和成本权重，应用后生效">导入配置</button>
+  <button class="outlined" id="exportMaterials" data-icon="export" title="将当前勾选、单价和成本权重保存为 JSON">导出配置</button>
+  <button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <div class="row searchRow"><input type="search" id="search" placeholder="搜索中文名或方块 ID"><select id="filter"><option value="">全部种类</option><option value="wool">羊毛</option><option value="concrete">混凝土</option><option value="terracotta">陶瓦</option><option value="other">其他材料</option></select>
+ <button id="all" class="outlined" title="只勾选当前筛选结果，不改变隐藏项">全选</button><button id="none" class="outlined" title="只取消当前筛选结果，不改变隐藏项">清空</button></div>
+ <div class="row" id="bulkRow"><span id="matches"></span><span class="push"></span><label>批量单价 <input id="bulkPrice" type="number" step="any" min="0" max="1000000000" placeholder="1"></label><button id="setPrice" class="outlined" disabled>设为筛选项单价</button></div>
+ <div id="materialList"></div>
+ <div class="dialogEnd row">
+  <div id="materialInfo"><div id="picked"></div><small>每块单价范围 0 – 1,000,000,000，默认 1，可填小数</small>
+   <div id="materialMessage" role="status"></div></div>
+  <span class="push"></span><button class="close">取消</button><button class="accent" id="useMats">应用材料</button></div>
+</dialog>
+<dialog id="advancedDlg">
+ <div class="dialogHead"><h2 data-icon="settings">高级设置</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <form id="settingsForm"><div class="dialogContent">
+  <label class="row">CPU 线程数 <span class="push"></span><input type="number" id="threads" min="0" max="1024" required></label><p>填 0 使用自动并行。1:1 模式固定在 CPU 上计算。</p>
+  <label class="row">材料成本权重 <span class="push"></span><input type="number" id="costWeight" min="0" max="1000000000" step="any" required></label>
+  <p>权重范围 0 – 1,000,000,000。权重越高，生成时越倾向于节省材料成本。0 仅按同色材料的最低单价选材。</p>
+  <label class="row">观看距离（格）<span class="push"></span><input type="text" id="distances" placeholder="1, 4, 10"></label>
+  <p>高质量 1:4 同时按这些距离求解和预览。逗号分隔，留空仅关闭距离预览，求解仍用 1、4、10 格。</p>
+  <p class="formError"></p></div>
+  <div class="dialogEnd"><button type="button" class="close">取消</button><button class="accent" type="submit">应用设置</button></div>
+ </form>
+</dialog>
+<dialog id="exportDlg">
+ <div class="dialogHead"><h2 data-icon="export">导出投影</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <div class="dialogContent" id="exportBody">
+ <p id="exportWarning" hidden>右侧参数已改动。本次导出的是画布上的旧结果，不含尚未生成的改动。</p>
+ <div class="summary"></div>
+ <button class="exportItem" data-kind="all"><i data-icon="folder"></i><span><strong>导出全部结果</strong><small id="packageDesc"></small></span><i data-icon="next"></i></button>
+ <button class="exportItem" data-kind="full"><i data-icon="cube"></i><span><strong>保存当前完整投影和识别模板</strong><small id="fullDesc"></small></span><i data-icon="next"></i></button>
+ <p>投影原点在画面北侧一格，建议设 X = −64、Z = −65。所有分片填同一放置坐标，无需加文件名偏移。</p>
+ </div>
+</dialog>
+<dialog id="statsDlg" class="wide">
+ <div class="dialogHead"><h2 data-icon="blocks">材料与备货</h2><span id="stockMode"></span><span class="push"></span><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <div id="totals" class="row"></div>
+ <details id="audit"><summary>生成信息与校验</summary><div></div></details>
+ <div class="row searchRow">
+  <input type="search" id="stockSearch" placeholder="筛选材料或方块 ID" aria-label="筛选备货材料">
+  <label class="row">额外备货 <input type="number" id="reserve" min="0" max="100" step="0.1" value="0" required> %</label>
+ </div>
+ <div class="itemHead stockRow"><span>方块材料</span><span>实际用量</span><span>加备后</span><span>向上取整</span><span>折合大箱</span></div>
+ <div id="counts"></div>
+ <textarea readonly id="manualStockCopy" aria-label="可手动复制的备货表" rows="2" hidden></textarea>
+ <div id="stockNote">每种材料单独装盒，每盒 27 组 × 64 个；每箱盒为装满 54 盒的大箱子。加备仅用于估算，不修改投影。</div>
+ <div class="dialogEnd"><span id="stockMessage" role="status"></span><span class="push"></span><button class="outlined" id="copyStock">复制备货表</button><button class="accent" id="statsExport">导出投影</button></div>
+</dialog>
+<dialog id="helpDlg">
+ <div class="dialogHead"><h2 data-icon="help">使用帮助</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <div class="dialogContent helpText">
+  <h3>01　打开图片</h3><p>点击「打开图片」或拖入 PNG、JPEG、BMP、WebP。1:4 将每个原图像素分成 2 × 2 格，64 × 64 原图对应一张 0 级地图。末张地图不会自动补齐。</p>
+  <h3>02　生成并检查</h3><p>1:4 可用快速模式试排，高质量模式会用 CDBS 跨像素组搜索并检查高度。高度上限大于一层时，程序可沿南北方向调整明暗。「地图像素」展示实际色码，「空间混色」按线性光合成。点击眼睛菜单切换观看距离。「三维结构」按实际高度显示方块，支持截层查看。</p>
+  <h3>03　分格与备货</h3><p>打开「分格」，输入从 1 开始的行列号定位地图。移动鼠标查看相对投影坐标，左击锁定或解锁，右击居中锁定。切到三维可查看放大区域；大图概览按提示的步长采样，放大后自动载入逐格结构。点底栏方块数计算额外备货和装盒量。</p>
+  <h3>04　导出并建造</h3><p>预览结果在临时目录中，换图、重新生成或关闭前请导出。使用主世界 0 级地图。投影原点 X = 128m − 64、Z = 128n − 65，m 和 n 为整数。选无雪空地，不要旋转或镜像。含水橡树树叶要逐格注水，水色可在材料设置里关闭。</p>
+  <p>Ctrl + O 打开　 Ctrl + Enter 生成　 Ctrl + S 导出<br>F 专注视图　 C 对比　 G 分格　 [ / ] 上一张、下一张<br>0 复位　 1 实际像素　 滚轮缩放　 拖动平移</p>
+ </div>
+</dialog>
+<div id="dropMask" hidden><div data-icon="open">松开以打开图片</div></div>
+<div id="toast" hidden><span></span><button id="reveal" hidden>打开文件夹</button><button class="icon" data-icon="x" id="dismiss" aria-label="关闭通知"></button></div>
+<script type="module" src="studio.js"></script>
+</body>
+</html>

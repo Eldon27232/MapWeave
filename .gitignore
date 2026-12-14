@@ -1,0 +1,35 @@
+# Build products and local tools
+**/target/
+**/build/
+*.exe
+*.dll
+*.jar
+*.class
+*.pdb
+*.zip
+*.nupkg
+*.log
+**/logs/
+**/.gradle/
+**/.idea/
+**/.vs/
+**/.vscode/
+*.user
+*.suo
+.env*
+*.key
+*.pem
+*.token
+*.secret
+*.jks
+Thumbs.db
+.DS_Store
+# Local builds / art
+/dist/
+/artifacts/
+/.private/
+*-MapWeave*/
+**/detail.bin
+**/crash-reports/
+**/saves/
+**/screenshots/

@@ -1,0 +1,106 @@
+{
+  "available_colors": 183,
+  "backend": "vulkan",
+  "cdbs": {
+    "cross_group_swaps": 7433,
+    "final_energy": 1604.297239549937,
+    "group_recolors": 89247,
+    "initial_energy": 4995.767384293125,
+    "pair_recolors": 38516,
+    "pass_energy": [
+      1792.0393803304073,
+      1626.6807623924465,
+      1604.297239549937
+    ],
+    "passes": 3,
+    "replacements": 41543,
+    "swaps": 135986
+  },
+  "data_version": 4790,
+  "generator_version": "0.7.0",
+  "highlight_colors": 301,
+  "image_offset_xyz": [
+    0,
+    0,
+    1
+  ],
+  "manifests": {
+    "slices": "slices.csv",
+    "supplies": "supplies.csv",
+    "tiles": "tiles.csv"
+  },
+  "map_pixels": [
+    768,
+    512
+  ],
+  "map_tiles": [
+    6,
+    4
+  ],
+  "mean_oklab_distance_x100": 0.8796218658134883,
+  "minecraft": "26.1.2",
+  "mode": "1:4",
+  "original": [
+    384,
+    256
+  ],
+  "quality": "high",
+  "relief": {
+    "after": {
+      "band_volume": 9699456,
+      "height": 32,
+      "neighbor_steps": 1838927
+    },
+    "applied": true,
+    "before": {
+      "band_volume": 10343552,
+      "height": 32,
+      "neighbor_steps": 2175945
+    }
+  },
+  "replayed_pixels": 393216,
+  "schematic_xyz": [
+    768,
+    32,
+    513
+  ],
+  "seconds": {
+    "audit": 0.0083081,
+    "export": 0.064992,
+    "palette": 0.5769246,
+    "preview": 0.2250204,
+    "refine": 0.3517,
+    "solve": 0.9023074000000001,
+    "total": 2.1337931
+  },
+  "settings": {
+    "ablate": null,
+    "accuracy": 0.699999988079071,
+    "allow": [],
+    "backend": "auto",
+    "baseline04": false,
+    "cost_weight": 0.0,
+    "costs": {},
+    "distances": [
+      1.0,
+      4.0,
+      10.0
+    ],
+    "exclude": [],
+    "height": 32,
+    "mode": "1:4",
+    "quality": "high",
+    "split": true,
+    "threads": 6
+  },
+  "template": {
+    "artwork_id": "770c59e4caa1e86c5a78c6ab7d9b16a7",
+    "file": "full.mwtemplate",
+    "format_version": 1,
+    "name": "富士暮色",
+    "scale": 2,
+    "spec": "MW4"
+  },
+  "tone_mismatches": 0,
+  "waterlogged_leaves": 111821
+}

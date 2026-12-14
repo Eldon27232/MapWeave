@@ -1,0 +1,106 @@
+{
+  "available_colors": 183,
+  "backend": "vulkan",
+  "cdbs": {
+    "cross_group_swaps": 377,
+    "final_energy": 489.94776668629936,
+    "group_recolors": 3537,
+    "initial_energy": 591.209085122496,
+    "pair_recolors": 1171,
+    "pass_energy": [
+      497.5565175870678,
+      491.70180089425537,
+      489.94776668629936
+    ],
+    "passes": 3,
+    "replacements": 2020,
+    "swaps": 5347
+  },
+  "data_version": 4790,
+  "generator_version": "0.7.0",
+  "highlight_colors": 196,
+  "image_offset_xyz": [
+    0,
+    0,
+    1
+  ],
+  "manifests": {
+    "slices": null,
+    "supplies": "supplies.csv",
+    "tiles": "tiles.csv"
+  },
+  "map_pixels": [
+    128,
+    128
+  ],
+  "map_tiles": [
+    1,
+    1
+  ],
+  "mean_oklab_distance_x100": 2.2706312738089873,
+  "minecraft": "26.1.2",
+  "mode": "1:4",
+  "original": [
+    64,
+    64
+  ],
+  "quality": "high",
+  "relief": {
+    "after": {
+      "band_volume": 484928,
+      "height": 32,
+      "neighbor_steps": 80309
+    },
+    "applied": true,
+    "before": {
+      "band_volume": 498240,
+      "height": 32,
+      "neighbor_steps": 84497
+    }
+  },
+  "replayed_pixels": 16384,
+  "schematic_xyz": [
+    128,
+    32,
+    129
+  ],
+  "seconds": {
+    "audit": 0.0005405,
+    "export": 0.0033266,
+    "palette": 0.5947135,
+    "preview": 0.0108289,
+    "refine": 0.0666642,
+    "solve": 0.9170075000000001,
+    "total": 1.5967981
+  },
+  "settings": {
+    "ablate": null,
+    "accuracy": 0.699999988079071,
+    "allow": [],
+    "backend": "auto",
+    "baseline04": false,
+    "cost_weight": 0.0,
+    "costs": {},
+    "distances": [
+      1.0,
+      4.0,
+      10.0
+    ],
+    "exclude": [],
+    "height": 32,
+    "mode": "both",
+    "quality": "high",
+    "split": false,
+    "threads": 6
+  },
+  "template": {
+    "artwork_id": "b2f6eb09bbcc9b099ca7fd372c789686",
+    "file": "full.mwtemplate",
+    "format_version": 1,
+    "name": "MapWeave Demo",
+    "scale": 2,
+    "spec": "MW4"
+  },
+  "tone_mismatches": 0,
+  "waterlogged_leaves": 3980
+}

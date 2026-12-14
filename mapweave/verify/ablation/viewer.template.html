@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MapWeave · 1:4 平滑消融对照</title>
+<style>
+  :root{color-scheme:dark;--ink:#edf2f4;--sub:#a9b4bd;--line:#343b42;--mint:#77e7bd}
+  *{box-sizing:border-box}
+  body{margin:0;background:#14171a;color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:550px;font-variant-numeric:tabular-nums}
+  header,nav,footer,.caption,.switch,.links{display:flex;align-items:center}
+  header,nav,footer{padding:12px 20px;gap:10px 15px;flex-wrap:wrap}
+  header{padding-bottom:0}
+  #explain{padding:7px 20px 0;display:block}
+  h1{font-size:18px;font-weight:600;margin:0}h1 span{color:var(--mint);font-weight:700;margin-right:14px}
+  small,footer,.dimensions{font-size:12px;color:var(--sub)}
+  a{font-size:13px;color:var(--mint);text-decoration:none;white-space:nowrap}a:hover{text-decoration:underline}
+  .links{margin-left:auto;gap:14px}
+  button{cursor:pointer;color:var(--sub);font:inherit;background:none;border:1px solid transparent;border-radius:5px;padding:5px 10px;white-space:nowrap}
+  button[aria-pressed="true"]{background:#24473d;color:var(--mint);border-color:#366554}
+  button:not([aria-pressed="true"]):hover{background:#343c43;color:var(--ink)}
+  button:focus-visible,.port:focus-visible,a:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+  .switch,#reset{background:#1d2227;border:1px solid var(--line);border-radius:8px}
+  .switch{gap:2px;padding:3px}#reset{padding:8px 12px}#zoom{margin-left:auto}
+  #position{margin-left:auto;color:var(--mint)}
+  main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));flex:1;min-height:0;gap:10px;padding:0 20px}
+  article{min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#1d2227}
+  .caption{gap:8px;padding:10px 12px;flex-wrap:wrap}
+  .caption strong{font-weight:600}
+  .caption a{font-size:12px}
+  .port{position:relative;overflow:auto;flex:1;min-height:0;cursor:grab;overscroll-behavior:contain;background:#0e1114;touch-action:none;scrollbar-width:thin;scrollbar-color:#58626c #15191d}
+  .port:active{cursor:grabbing}
+  .plane{min-width:100%;min-height:100%;width:max-content;display:grid;place-items:center}
+  img{display:block;max-width:none;max-height:none;image-rendering:pixelated;pointer-events:none;user-select:none}
+  .fail{color:#fba796;padding:18px;overflow-wrap:anywhere;max-width:240px}
+  @media(max-width:1200px){header,nav,footer{padding:9px 12px;gap:8px}header{padding-bottom:0}main{padding:0 12px;gap:8px}button{padding:5px 7px}.caption{padding:8px;gap:5px}.links{gap:9px}}
+  @media(max-width:1000px){main{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}body{min-height:815px}#zoom{margin-left:0}}
+  @media(max-width:660px){main{grid-template-columns:1fr;grid-template-rows:repeat(6,265px)}body{height:auto}.switch{flex-wrap:wrap}.dimensions{font-size:11px}.caption{font-size:13px}}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>MapWeave</span>1:4 平滑消融对照</h1>
+  <div class="switch" id="baseline" role="group" aria-label="基线版本">
+    <button data-value="0.4" aria-pressed="false">0.4 基线</button>
+    <button data-value="0.5" aria-pressed="true">0.5 基线</button>
+  </div>
+  <div class="links"><a id="metrics" href="./metrics.csv" download>指标 CSV ↓</a><a id="colors" href="./colors.csv" download>颜色 CSV ↓</a></div>
+</header>
+<small id="explain">前五栏的百分比仅调整 CDBS 对子像素、邻边、周期和棋盘纹的软惩罚。基线版本的初排、候选索引、硬限制、空间重建误差与 DC 色准均保留。末栏固定为 0.7 自适应。</small>
+<nav aria-label="查看选项">
+  <div class="switch" id="source" role="group" aria-label="测试图">
+    <button data-value="chart" aria-pressed="true">12 色高光</button>
+    <button data-value="warm" aria-pressed="false">暖色图</button>
+    <button data-value="gradient" aria-pressed="false">渐变</button>
+    <button data-value="fuji" aria-pressed="false">富士暮色</button>
+  </div>
+  <div class="switch" id="view" role="group" aria-label="查看内容">
+    <button data-value="original" aria-pressed="false">原图</button>
+    <button data-value="map" aria-pressed="true">地图像素</button>
+    <button data-value="mixed" aria-pressed="false">2×2 线性均色</button>
+    <button data-value="distance-1" aria-pressed="false">距墙 1 格</button>
+    <button data-value="distance-2" aria-pressed="false">4 格</button>
+    <button data-value="distance-3" aria-pressed="false">10 格</button>
+  </div>
+  <div class="switch" id="zoom" role="group" aria-label="地图像素倍率">
+    <button data-value="fit" aria-pressed="false">适应</button>
+    <button data-value="1" aria-pressed="true">1×</button>
+    <button data-value="2" aria-pressed="false">2×</button>
+    <button data-value="4" aria-pressed="false">4×</button>
+    <button data-value="8" aria-pressed="false">8×</button>
+  </div>
+  <button id="reset">回到左上角</button>
+</nav>
+<main aria-label="六组同步对照"></main>
+<footer>
+  <span id="note"></span>
+  <span>拖动任一画面可同步平移，滚轮同步缩放。检查像素请用整数倍率和浏览器 100% 缩放。</span>
+  <span id="position"></span>
+</footer>
+<script src="scores.js"></script>
+<script src="v04/scores.js"></script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const state={baseline:'0.5',source:'chart',view:'map',zoom:'1'};
+const items=['100','50','25','10','0','adaptive'];
+let loading=false,generation=0;
+const panes=items.map(dir=>{
+  const card=document.createElement('article');
+  card.innerHTML='<div class="caption"><strong></strong><span class="dimensions"></span>'+
+    '<span class="links"><a class="png" target="_blank" rel="noopener">PNG ↗</a>'+
+    '<a class="report" target="_blank" rel="noopener">报告</a><a class="project">完整投影 ↓</a></span></div>'+
+    '<div class="port" tabindex="0"><div class="plane"></div></div>';
+  const port=card.querySelector('.port');
+  $('main').append(card);
+  return {dir,card,port,plane:card.querySelector('.plane'),size:card.querySelector('.dimensions'),x:0,y:0};
+});
+function move(x,y){
+  for(const p of panes){
+    p.port.scrollLeft=x;p.port.scrollTop=y;
+    p.x=p.port.scrollLeft;p.y=p.port.scrollTop;
+  }
+}
+function focusPoint(p=panes.find(p=>p.img),clientX,clientY){
+  if(!p||!p.img||loading)return null;
+  const a=p.port.getBoundingClientRect(),b=p.img.getBoundingClientRect();
+  const x=clientX??(a.left+p.port.clientWidth/2),y=clientY??(a.top+p.port.clientHeight/2);
+  return {u:(x-b.left)/b.width,v:(y-b.top)/b.height,left:x-a.left,top:y-a.top};
+}
+function imageScale(zoom,p){
+  const ratio=state.view==='original'||state.view==='mixed'?2:1;
+  if(zoom!=='fit')return Number(zoom)*ratio;
+  return Math.min(...panes.map(v=>v.port.offsetWidth/p.img.naturalWidth),...panes.map(v=>v.port.offsetHeight/p.img.naturalHeight));
+}
+function resize(center){
+  const p=panes.find(p=>p.img);
+  if(!p)return;
+  const factor=imageScale(state.zoom,p);
+  for(const pane of panes)if(pane.img){
+    pane.img.width=Math.max(1,Math.floor(pane.img.naturalWidth*factor));
+    pane.img.height=Math.max(1,Math.floor(pane.img.naturalHeight*factor));
+  }
+  if(center)move(center.u*p.img.width-center.left,center.v*p.img.height-center.top);
+  else move(0,0);
+}
+function activate(group,button,center){
+  if(!button||state[group.id]===button.dataset.value)return;
+  state[group.id]=button.dataset.value;
+  for(const b of group.children)b.setAttribute('aria-pressed',b===button);
+  if(group.id==='zoom'){if(!loading)resize(center)}
+  else load(center);
+}
+for(const p of panes){
+  const port=p.port;
+  let drag;
+  port.onscroll=()=>{
+    if(!loading&&(p.x!==port.scrollLeft||p.y!==port.scrollTop))move(port.scrollLeft,port.scrollTop);
+  };
+  port.onpointerdown=e=>{
+    if(loading||e.button!==0||e.offsetX>=port.clientWidth||e.offsetY>=port.clientHeight)return;
+    port.setPointerCapture(e.pointerId);
+    drag=[e.clientX+port.scrollLeft,e.clientY+port.scrollTop];
+  };
+  port.onlostpointercapture=()=>drag=null;
+  port.onpointermove=e=>{
+    if(drag)move(drag[0]-e.clientX,drag[1]-e.clientY);
+    if(!p.img||loading)return;
+    const r=p.img.getBoundingClientRect();
+    const x=Math.floor((e.clientX-r.left)*p.img.naturalWidth/r.width);
+    const y=Math.floor((e.clientY-r.top)*p.img.naturalHeight/r.height);
+    $('#position').textContent=x>=0&&y>=0&&x<p.img.naturalWidth&&y<p.img.naturalHeight?'PNG　X '+x+'　Y '+y:'';
+  };
+  port.onpointerleave=()=>$('#position').textContent='';
+  port.addEventListener('wheel',e=>{
+    if(e.ctrlKey||loading||!p.img||!e.deltaY)return;
+    e.preventDefault();
+    const factor=imageScale(state.zoom,p);
+    const buttons=Array.from($('#zoom').children);
+    const scale=b=>imageScale(b.dataset.value,p);
+    buttons.sort((a,b)=>scale(a)-scale(b));
+    const next=e.deltaY<0?buttons.find(b=>scale(b)>factor):buttons.reverse().find(b=>scale(b)<factor);
+    activate($('#zoom'),next,focusPoint(p,e.clientX,e.clientY));
+  },{passive:false});
+}
+async function load(center){
+  const id=++generation;
+  loading=true;
+  $('#position').textContent='';
+  $('#note').textContent={
+    original:'六栏均显示输入原图，按地图区域对齐。',
+    map:'逐格读取 map.png，2 × 2 个地图像素对应 1 个输入像素。',
+    mixed:'读取 mixed.png，每组按线性 RGB 取均值。'
+  }[state.view]||'读取求解器导出的距离模拟 PNG。';
+  const prefix=state.baseline==='0.4'?'./v04/':'./';
+  for(const file of ['metrics','colors']){
+    const csv=$('#'+file);
+    csv.href=prefix+file+'.csv';
+    csv.download='MapWeave-'+state.baseline+'-'+file+'.csv';
+  }
+  await Promise.all(panes.map(async p=>{
+    const adaptive=p.dir==='adaptive';
+    const title=adaptive?'0.7 · 自适应':state.baseline+' · 平滑 '+p.dir+'%';
+    p.card.querySelector('strong').textContent=title;
+    p.port.setAttribute('aria-label',title+'预览');
+    const base=(adaptive?'./':prefix)+p.dir+'/'+state.source+'/';
+    const path=base+state.view+'.png';
+    p.card.querySelector('.png').href=path;
+    p.card.querySelector('.report').href=base+'report.json';
+    const link=p.card.querySelector('.project');
+    link.href=base+'full.litematic';
+    link.download='MapWeave-'+(adaptive?'0.7':state.baseline)+'-'+state.source+'-'+p.dir+'.litematic';
+    const img=new Image();
+    p.size.textContent='读取中';p.plane.replaceChildren();p.img=null;
+    img.alt=path;img.draggable=false;
+    const ok=await new Promise(resolve=>{
+      img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=path;
+    });
+    if(id!==generation)return;
+    if(ok){
+      p.img=img;p.plane.replaceChildren(img);
+      const metric=window.scores?.[state.baseline]?.[p.dir+'/'+state.source];
+      p.size.textContent=metric?'组 ΔE '+metric[0].toFixed(3):img.naturalWidth+' × '+img.naturalHeight+' px';
+      p.size.title=img.naturalWidth+' × '+img.naturalHeight+' px'+(metric?'　全图各组 ΔE OK × 100 的平均值。亮度残差跳变超过 0.15 的邻边占 '+metric[1].toFixed(2)+'%。':'');
+    }else{
+      p.size.textContent='读取失败';
+      const error=document.createElement('span');
+      error.className='fail';error.textContent='无法读取 '+path;p.plane.replaceChildren(error);
+    }
+  }));
+  if(id!==generation)return;
+  resize(center);loading=false;
+}
+for(const group of document.querySelectorAll('.switch')){
+  group.onclick=e=>activate(group,e.target.closest('button'),group.id==='source'?null:focusPoint());
+}
+$('#reset').onclick=()=>move(0,0);
+window.onresize=()=>{if(!loading&&state.zoom==='fit')resize(null)};
+load(null);
+</script>
+</body>
+</html>

@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Offline diagnostics on original.png, raw map.png and unfiltered mixed.png.
+//! No display shaders or distance simulation are involved.
+use arachne_core::color::{linear_to_oklab, linear_to_srgb, srgb_to_linear};
+use image::{Rgb, RgbImage};
+use serde_json::{Value, json};
+use std::{env, error::Error, f64::consts::TAU, path::Path};
+
+type Triple = [f32; 3];
+fn diff(a: Triple, b: Triple) -> Triple {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn dot(a: Triple, b: Triple) -> f64 {
+    (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) as f64
+}
+fn norm(v: Triple) -> f64 {
+    dot(v, v).sqrt()
+}
+fn y(v: Triple) -> f64 {
+    dot(v, [0.2126729, 0.7151522, 0.0721750])
+}
+
+fn chart() -> RgbImage {
+    let colors = [
+        [37; 3],
+        [92; 3],
+        [167; 3],
+        [231; 3],
+        [245, 154, 109],
+        [104, 141, 197],
+        [103, 165, 139],
+        [172, 128, 187],
+    ];
+    RgbImage::from_fn(256, 256, |x, z| {
+        let tile = (z / 64 * 4 + x / 64) as usize;
+        let (x, z) = (x % 64, z % 64);
+        let t = (2 * x + z) as f32 / 189.;
+        let ramp = |a: [u8; 3], b: [u8; 3]| {
+            std::array::from_fn(|c| (a[c] as f32 * (1. - t) + b[c] as f32 * t).round() as u8)
+        };
+        Rgb(match tile {
+            0..8 => colors[tile],
+            8 => ramp([25; 3], [235; 3]),
+            9 => ramp([216, 85, 108], [255, 205, 146]),
+            10 => ramp([32, 93, 151], [136, 204, 185]),
+            11 => ramp([72, 79, 142], [214, 161, 188]),
+            12 => {
+                if 2 * x > z + 32 {
+                    [216; 3]
+                } else {
+                    [40; 3]
+                }
+            }
+            13 => {
+                if (x + 2 * z) % 13 == 0 || z % 16 == 0 {
+                    [196, 160, 75]
+                } else {
+                    [81, 100, 138]
+                }
+            }
+            14 => {
+                if (x / (1 + z / 16)) % 2 == 0 {
+                    [187, 124, 129]
+                } else {
+                    [126, 147, 162]
+                }
+            }
+            _ => {
+                if (x + z) % 2 == 0 {
+                    [140; 3]
+                } else {
+                    [113; 3]
+                }
+            }
+        })
+    })
+}
+
+fn warmchart() -> RgbImage {
+    const WARM: [[u8; 3]; 8] = [
+        [245, 154, 109],
+        [255, 207, 126],
+        [255, 192, 64],
+        [255, 126, 117],
+        [255, 191, 165],
+        [255, 207, 222],
+        [255, 244, 222],
+        [254, 222, 151],
+    ];
+    RgbImage::from_fn(256, 192, |x, z| {
+        let tile = (z / 64 * 4 + x / 64) as usize;
+        if tile < 8 {
+            return Rgb(WARM[tile]);
+        }
+        let (a, b) = [(0, 1), (2, 6), (3, 5), (4, 7)][tile - 8];
+        let t = 2 * (x % 64) + z % 64;
+        Rgb(std::array::from_fn(|c| {
+            let v = u32::from(WARM[a][c]) * (189 - t) + u32::from(WARM[b][c]) * t;
+            ((v + 94) / 189) as u8
+        }))
+    })
+}
+
+const N: usize = 64;
+type Mat = [[f64; N]; N];
+fn table(f: fn(f64) -> f64) -> Mat {
+    std::array::from_fn(|u| std::array::from_fn(|x| f(TAU * (u * x) as f64 / N as f64)))
+}
+fn sum(a: &[f64; N], b: &[f64; N]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+// Separable DFT at all 64x64 bins. De-mean, then taper to reduce leakage.
+// Average absolute amplitudes across local patches instead of cancelling
+// opposite phases in a single global transform. No dependence on total AC.
+fn spectrum(mut e: Mat) -> [f64; 4] {
+    let (cos, sin) = (table(f64::cos), table(f64::sin));
+    let mean = e.iter().flatten().sum::<f64>() / (N * N) as f64;
+    for z in 0..N {
+        for x in 0..N {
+            e[z][x] = (e[z][x] - mean) * (1. - cos[1][x]) * (1. - cos[1][z]);
+        }
+    }
+    let mut out = [0.0_f64; 4];
+    for u in 0..=N / 2 {
+        let a = e.map(|row| sum(&row, &cos[u]));
+        let b = e.map(|row| sum(&row, &sin[u]));
+        for v in 0..N {
+            if u == 0 && v == 0 {
+                continue;
+            }
+            let re = sum(&a, &cos[v]) - sum(&b, &sin[v]);
+            let im = sum(&a, &sin[v]) + sum(&b, &cos[v]);
+            let mag = re.hypot(im) / (N * N) as f64;
+            out[0] = out[0].max(mag);
+            match (u, v) {
+                (32, 32) => out[1] = mag,
+                (32, 0) | (0, 32) => out[2] = out[2].max(mag),
+                (0, 4 | 8 | 60 | 56) | (4 | 8, 0) => out[3] = out[3].max(mag),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct Stats {
+    pixels: usize,
+    de: f64,
+    variation: f64,
+    high: usize,
+    jumps: usize,
+    neighbors: usize,
+    low_chroma: f64,
+    low_light: f64,
+    low_windows: usize,
+    detail_dot: f64,
+    detail_ref: f64,
+    detail_error: f64,
+    edges: usize,
+    spectrum: [f64; 4],
+    windows: usize,
+}
+impl Stats {
+    fn report(&self) -> Value {
+        let groups = self.pixels as f64;
+        let amp = self.spectrum.map(|v| 100. * v / self.windows as f64);
+        let edges = self.edges > 0;
+        json!({
+            "oklab_mean_x100":100.*self.de/groups,
+            "chip_L_range_mean_x100":100.*self.variation/groups,
+            "chip_L_range_gt20_pct":100.*self.high as f64/groups,
+            "adjacent_L_jump_gt15_pct":100.*self.jumps as f64/self.neighbors as f64,
+            "peak_non_dc_x100":amp[0],
+            "checker_period2_x100":amp[1],
+            "stripe_period2_x100":amp[2],
+            "stripe_period8_or_16_x100":amp[3],
+            "low_frequency_ab_rms_x100":100.*(self.low_chroma/self.low_windows as f64).sqrt(),
+            "low_frequency_L_rms_x100":100.*(self.low_light/self.low_windows as f64).sqrt(),
+            "edge_gain":edges.then(||self.detail_dot/self.detail_ref),
+            "edge_rmse_x100":edges.then(||100.*(self.detail_error/self.edges as f64).sqrt()),
+            "edge_count":self.edges,
+            "groups":self.pixels
+        })
+    }
+
+    fn tile(&mut self, source: &RgbImage, map: &RgbImage, mixed: &RgbImage, x0: u32, z0: u32) {
+        let mut target = [[[0.; 3]; 64]; 64];
+        let mut mean = target;
+        for z in 0..64usize {
+            for x in 0..64usize {
+                let (px, pz) = (x0 + x as u32, z0 + z as u32);
+                let src = srgb_to_linear(source.get_pixel(px, pz).0);
+                target[z][x] = src;
+                let mut avg = [0.; 3];
+                let (mut lo, mut hi) = (1f32, 0f32);
+                for dx in 0..2 {
+                    for dz in 0..2 {
+                        let lin = srgb_to_linear(map.get_pixel(px * 2 + dx, pz * 2 + dz).0);
+                        let l = linear_to_oklab(lin)[0];
+                        lo = lo.min(l);
+                        hi = hi.max(l);
+                        for c in 0..3 {
+                            avg[c] += lin[c] * 0.25;
+                        }
+                    }
+                }
+                assert_eq!(
+                    linear_to_srgb(avg),
+                    mixed.get_pixel(px, pz).0,
+                    "mixed.png differs from physical 2x2 mean at ({px},{pz})"
+                );
+                mean[z][x] = avg;
+                let t = linear_to_oklab(src);
+                let m = linear_to_oklab(avg);
+                self.variation += (hi - lo) as f64;
+                self.high += usize::from(hi - lo > 0.2);
+                self.de += norm(diff(m, t));
+                self.pixels += 1;
+                for (dx, dz) in [(1, 0), (0, 1)] {
+                    if x < dx || z < dz {
+                        continue;
+                    }
+                    let td = diff(t, linear_to_oklab(target[z - dz][x - dx]));
+                    if norm(td) < 0.06 {
+                        continue;
+                    }
+                    let md = diff(m, linear_to_oklab(mean[z - dz][x - dx]));
+                    self.detail_dot += dot(td, md);
+                    self.detail_ref += dot(td, td);
+                    let err = diff(md, td);
+                    self.detail_error += dot(err, err);
+                    self.edges += 1;
+                }
+            }
+        }
+        for z in (0..64).step_by(8) {
+            for x in (0..64).step_by(8) {
+                let mut a = [0.; 3];
+                let mut b = a;
+                for zz in z..z + 8 {
+                    for xx in x..x + 8 {
+                        for c in 0..3 {
+                            a[c] += mean[zz][xx][c] / 64.;
+                            b[c] += target[zz][xx][c] / 64.;
+                        }
+                    }
+                }
+                let [l, u, v] = diff(linear_to_oklab(a), linear_to_oklab(b));
+                self.low_chroma += (u * u + v * v) as f64;
+                self.low_light += (l * l) as f64;
+                self.low_windows += 1;
+            }
+        }
+
+        let mut l_error = [[0.0_f32; 128]; 128];
+        let mut y_error = [[0.0_f64; 128]; 128];
+        for z in 0..128usize {
+            for x in 0..128usize {
+                let lin = srgb_to_linear(map.get_pixel(2 * x0 + x as u32, 2 * z0 + z as u32).0);
+                let t = target[z / 2][x / 2];
+                y_error[z][x] = y(lin) - y(t);
+                let r = linear_to_oklab(lin)[0] - linear_to_oklab(t)[0];
+                l_error[z][x] = r;
+                for (dx, dz) in [(1, 0), (0, 1)] {
+                    if x < dx || z < dz {
+                        continue;
+                    }
+                    self.neighbors += 1;
+                    self.jumps += usize::from((r - l_error[z - dz][x - dx]).abs() > 0.15);
+                }
+            }
+        }
+        for oz in [0, N] {
+            for ox in [0, N] {
+                let tile =
+                    std::array::from_fn(|z| std::array::from_fn(|x| y_error[oz + z][ox + x]));
+                let bins = spectrum(tile);
+                for (v, x) in self.spectrum.iter_mut().zip(bins) {
+                    *v += x;
+                }
+                self.windows += 1;
+            }
+        }
+    }
+}
+
+fn run(dir: &Path, probe: bool) -> Result<Value, Box<dyn Error>> {
+    let original = image::open(dir.join("original.png"))?.into_rgb8();
+    let map = image::open(dir.join("map.png"))?.into_rgb8();
+    let mixed = image::open(dir.join("mixed.png"))?.into_rgb8();
+    let (w, h) = original.dimensions();
+    assert!(
+        w % 64 == 0 && h % 64 == 0,
+        "Diagnostic images must contain whole 64x64 tiles"
+    );
+    assert_eq!(mixed.dimensions(), (w, h));
+    assert_eq!(map.dimensions(), (2 * w, 2 * h));
+    if probe {
+        assert_eq!(original, chart(), "Wrong probe");
+    }
+    let mut groups = std::collections::BTreeMap::<&str, Stats>::new();
+    for z in (0..h).step_by(64) {
+        for x in (0..w).step_by(64) {
+            let name = if !probe {
+                "image"
+            } else if z < 128 {
+                "flat"
+            } else if z < 192 {
+                "ramp"
+            } else {
+                "detail"
+            };
+            groups
+                .entry(name)
+                .or_default()
+                .tile(&original, &map, &mixed, x, z);
+        }
+    }
+    Ok(Value::Object(
+        groups
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.report()))
+            .collect(),
+    ))
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match &args[..] {
+        [op, path] if op == "chart" => chart().save(path)?,
+        [op, path] if op == "warmchart" => warmchart().save(path)?,
+        [op, path] if op == "probe" || op == "image" => println!(
+            "{}",
+            serde_json::to_string_pretty(&run(Path::new(path), op == "probe")?)?
+        ),
+        _ => {
+            return Err(
+                "usage: mapweave-metrics chart|warmchart PATH.png | probe|image DIRECTORY".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn constant_and_periodic_residuals() {
+    assert!(spectrum([[0.5; N]; N]).iter().all(|x| x.abs() < 1e-10));
+    let checker = std::array::from_fn(|z| {
+        std::array::from_fn(|x| if (x + z) % 2 == 0 { 0.125 } else { -0.125 })
+    });
+    assert!((spectrum(checker)[1] - 0.125).abs() < 1e-10);
+    let stripes =
+        std::array::from_fn(|_| std::array::from_fn(|x| if x % 2 == 0 { 0.25 } else { -0.25 }));
+    assert!((spectrum(stripes)[2] - 0.25).abs() < 1e-10);
+}

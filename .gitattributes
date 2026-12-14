@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+*.bin binary
+*.spv binary
+*.litematic binary
+*.mwtemplate binary
+*.gz binary
+
+# Preserve verbatim third-party notices, including upstream spaces.
+mapweave/THIRD-PARTY.txt -whitespace
+mapweave/desktop/WebView2-*.txt -whitespace
+mapweave/vendor/blue-noise/LICENSE.txt -whitespace

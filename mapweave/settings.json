@@ -1,0 +1,14 @@
+{
+  "mode": "both",
+  "quality": "high",
+  "height": 32,
+  "backend": "auto",
+  "accuracy": 0.70,
+  "split": true,
+  "cost_weight": 0.0,
+  "costs": {},
+  "allow": [],
+  "exclude": [],
+  "distances": [1, 4, 10],
+  "threads": 0
+}

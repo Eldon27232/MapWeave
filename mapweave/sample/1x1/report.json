@@ -1,0 +1,92 @@
+{
+  "available_colors": 183,
+  "backend": "cpu",
+  "cdbs": null,
+  "data_version": 4790,
+  "generator_version": "0.7.0",
+  "highlight_colors": 0,
+  "image_offset_xyz": [
+    0,
+    0,
+    1
+  ],
+  "manifests": {
+    "slices": null,
+    "supplies": "supplies.csv",
+    "tiles": "tiles.csv"
+  },
+  "map_pixels": [
+    64,
+    64
+  ],
+  "map_tiles": [
+    1,
+    1
+  ],
+  "mean_oklab_distance_x100": 5.244478730753599,
+  "minecraft": "26.1.2",
+  "mode": "1:1",
+  "original": [
+    64,
+    64
+  ],
+  "quality": "standard",
+  "relief": {
+    "after": {
+      "band_volume": 124864,
+      "height": 32,
+      "neighbor_steps": 18456
+    },
+    "applied": false,
+    "before": {
+      "band_volume": 124864,
+      "height": 32,
+      "neighbor_steps": 18456
+    }
+  },
+  "replayed_pixels": 4096,
+  "schematic_xyz": [
+    64,
+    32,
+    65
+  ],
+  "seconds": {
+    "audit": 0.0005736,
+    "export": 0.0020633,
+    "palette": 1e-7,
+    "preview": 0.0046566,
+    "refine": 1e-7,
+    "solve": 0.0005028000000000001,
+    "total": 0.0078362
+  },
+  "settings": {
+    "ablate": null,
+    "accuracy": 0.699999988079071,
+    "allow": [],
+    "backend": "auto",
+    "baseline04": false,
+    "cost_weight": 0.0,
+    "costs": {},
+    "distances": [
+      1.0,
+      4.0,
+      10.0
+    ],
+    "exclude": [],
+    "height": 32,
+    "mode": "both",
+    "quality": "high",
+    "split": false,
+    "threads": 6
+  },
+  "template": {
+    "artwork_id": "b2f6eb09bbcc9b099ca7fd372c789686",
+    "file": "full.mwtemplate",
+    "format_version": 1,
+    "name": "MapWeave Demo",
+    "scale": 1,
+    "spec": "MW1"
+  },
+  "tone_mismatches": 0,
+  "waterlogged_leaves": 454
+}

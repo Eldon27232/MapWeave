@@ -1,0 +1,36 @@
+#version 450
+// Rebuild with glslc --target-env=vulkan1.0 -fshader-stage=compute src/pairs.comp -o src/pairs.spv
+layout(local_size_x = 64) in;
+layout(push_constant) uniform Counts { uint points; uint queries; } count;
+layout(std430, binding = 0) readonly buffer Points { vec4 pairs[]; };
+layout(std430, binding = 1) readonly buffer Queries { vec4 targets[]; };
+layout(std430, binding = 2) writeonly buffer Hits { uvec4 ids[]; };
+
+void main() {
+    uint q = gl_GlobalInvocationID.x;
+    if (q >= count.queries) return;
+    vec3 target = targets[q].xyz;
+    vec4 lo = vec4(uintBitsToFloat(0x7f800000u)), hi = lo;
+    uvec4 a = uvec4(0xffffffffu), b = a;
+    // Visit pairs in ascending index order. Insert after existing ties.
+    // Fixed vector swizzles avoid spilling a dynamically indexed heap.
+    for (uint p = 0; p < count.points; ++p) {
+        vec4 v = pairs[p];
+        precise vec3 d = v.xyz - target;
+        precise float score = ((d.x*d.x + d.y*d.y) + d.z*d.z) + v.w;
+        if (score < hi.w) {
+            bvec4 first = lessThan(vec4(score), lo);
+            bvec4 last  = lessThan(vec4(score), hi);
+            hi = mix(hi, mix(vec4(score), vec4(lo.w, hi.xyz),
+                            bvec4(first.w, last.xyz)), last);
+            b = mix(b, mix(uvec4(p), uvec4(a.w, b.xyz),
+                           bvec4(first.w, last.xyz)), last);
+            lo = mix(lo, mix(vec4(score), vec4(score, lo.xyz),
+                            bvec4(false, first.xyz)), first);
+            a = mix(a, mix(uvec4(p), uvec4(p, a.xyz),
+                           bvec4(false, first.xyz)), first);
+        }
+    }
+    ids[2*q] = a;
+    ids[2*q+1] = b;
+}

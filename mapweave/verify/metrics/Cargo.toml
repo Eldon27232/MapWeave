@@ -1,0 +1,15 @@
+[package]
+name = "mapweave-metrics"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "mapweave-metrics"
+path = "main.rs"
+
+[dependencies]
+arachne-core = { path = "../../vendor/arachne/core" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
