@@ -214,4 +214,22 @@ final class Scene {
         return data;
     }
 
+    // A handoff keeps last-known pixels on screen while a newer manifest
+    // is pending. They are not proof of a match. Expose only unambiguous,
+    // current snapshots; the byte arrays are immutable (see read).
+    Map<ArtKey, byte[]> proof(String artwork) {
+        var result = new HashMap<ArtKey, byte[]>();
+        for (var entry : tiles.entrySet()) {
+            var key = entry.getKey();
+            if (!key.id().equals(artwork)) continue;
+            var owners = byTile.get(key);
+            if (owners == null || owners.isEmpty()) continue;
+            int map = frames.get(owners.iterator().next()).mapId();
+            var state = sources.get(map);
+            if (state != null && !state.awaiting && !state.pending && !WallClient.pending(map))
+                result.put(key, entry.getValue());
+        }
+        return result;
+    }
+
 }

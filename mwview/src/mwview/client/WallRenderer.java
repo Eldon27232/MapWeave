@@ -56,7 +56,8 @@ public final class WallRenderer implements ClientModInitializer {
                 (ResourceManagerReloadListener) manager -> resourcesChanged());
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> {
             var root = literal("mwview").executes(ctx -> {
-                ctx.getSource().sendFeedback(Component.literal("/mwview auto | mixed | raw | status"));
+                ctx.getSource().sendFeedback(Component.literal("/mwview auto | mixed | raw | status\n"
+                        + "/mwview pixel <x> <z> <ID> | locate <ID> | check <ID>"));
                 return 1;
             });
             root.then(literal("status").executes(ctx -> {
@@ -76,6 +77,7 @@ public final class WallRenderer implements ClientModInitializer {
                 ctx.getSource().sendFeedback(Component.literal("MWView · " + mode));
                 return 1;
             }));
+            ProofCommands.register(root);
             dispatcher.register(root);
         });
 
@@ -207,6 +209,7 @@ public final class WallRenderer implements ClientModInitializer {
     }
     public static void emit(LevelRenderState output) { if (walls != null) walls.emit(output); }
     static Mode mode() { return mode; }
+    static Scene activeScene() { return disabled ? null : scene; }
     static byte[][] snapshot(ArtKey key) { return scene == null ? null : scene.snapshot(key); }
     public static String stats() {
         return "MWView " + mode + " frames=" + (scene == null ? 0 : scene.frames.size())

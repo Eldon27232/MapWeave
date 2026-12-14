@@ -6,7 +6,7 @@
 
 `$server` 为解包后的 Minecraft 服务端 JAR，`$serverCp` 包含服务端运行库、ASM 和 Mixin。另备匹配版本的 Fabric GameTest API v1。每次运行创建一个独立目录，写入测试世界、日志与 XML 报告，不需要真实玩家或外部连接。
 
-    $mod = "./build/MWView-1.3.0+mc$mc.jar"
+    $mod = "./build/MWView-1.4.0+mc$mc.jar"
     $srv = @{ServerJar=$server; LibraryClasspath=$serverCp; FabricLoader=$loader;
              FabricApi=$api; GameTestApi=$gameTestApi; ModJar=$mod}
     $scenarios = @('basic','unmodded')
@@ -38,6 +38,18 @@
 | gpu | **仅 26.1.2**。按生产片元着色器生成测试资源，读取共享与独立图集各级，校验空洞、角点、更新、采样足迹与 CPU 参考值 |
 
 GPU 读回与普通游戏渲染不同，只在测试模组中执行。可选的 `-Dmwtest.timestamps=true` 仅适用于 26.1.2 的 Polydium 1.4.39 时间戳探针。26.3 原生 Vulkan 的渲染 API 不同，不使用此读回探针。
+
+## 1.4.0：地图核对
+
+`./build.ps1 @deps -MinecraftVersion $mc -RunTests -Wall -MapWeaveRoot ../mapweave` 会执行 [ProofTest](sampling/ProofTest.java)。覆盖模板长度和坐标、无效色号、边缘掩码、手持图歧义、未同步格、按图名首个差异、跨四张地图的九格取色，并核对内置示例的 24 张地图。额外传入 `-ReferenceDirectory` 可对照 Studio 新生成的 1:4 或 1:9 输出。
+
+实机验收可在测试世界中使用 [Studio 示例](../../mapweave/ui/demo)：
+
+1. 将 `full.mwtemplate` 另存为游戏实例的 `config/mwview/templates/fuji.mwtemplate`。在主世界按原点对齐规则放置完整投影，或至少覆盖第 2 行第 4 列及其北侧明暗参考。走完这张 0 级地图。
+2. 主手持图执行 `/mwview locate fuji`，应唯一匹配 `MW4:fuji:2-4`。查验不会替玩家改名。
+3. 按行列命名并挂入展示框。`/mwview pixel 227 109 fuji` 读取四格源色，混色应为 `#FFD88F79`。`/mwview check fuji` 只核对已加载的内容，未加载的不应显示为通过。
+4. 在 24 张均同步、图名正确且内容未变时，预期为 393,216 格，差异 0。若要验证部分完成状态，离开可见范围或只挂一部分图，在待同步期间检查“未确认”计数。
+5. 将 MWView 从另一个隔离客户端中移除；不载入任何原图和模板，仍应看到完整地图画。比较同一视位的近景与退镜，不能用 raw 代替真实未安装的对照。见[两组实拍](../../docs/benchmarks.md)。
 
 ## 1.3.0 验证范围
 

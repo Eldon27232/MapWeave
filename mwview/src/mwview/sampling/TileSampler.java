@@ -41,6 +41,27 @@ public final class TileSampler {
         }
     }
 
+    public record Probe(int[] sourceARGB, int mixedARGB) {}
+
+    /** Inspect a source pixel, not a screen sample. Unlike the display edge
+     * extension, an inspector must never guess missing neighbouring pixels. */
+    public Probe probe(int n, int x, int z, TileSource source) {
+        if (n < 1 || n > 3 || x < 0 || z < 0) throw new IllegalArgumentException("Pixel outside artwork");
+        int[] samples = new int[n*n];
+        float rr=0, gg=0, bb=0, alpha=0;
+        for (int dx=0; dx<n; dx++) for (int dz=0; dz<n; dz++) {
+            long u=(long)x*n+dx, v=(long)z*n+dz;
+            byte[] data=source.tile((int)(u/MAP),(int)(v/MAP));
+            if (data==null || data.length!=MAP*MAP) return null;
+            int code=data[(int)(v%MAP)*MAP+(int)(u%MAP)]&255;
+            if (code<4 || code>=248 || a[code]<=0) return null;
+            samples[dz*n+dx]=argb[code];
+            rr+=r[code]; gg+=g[code]; bb+=b[code]; alpha+=a[code];
+        }
+        return alpha<=0 ? null : new Probe(samples, Math.round(alpha*255f/(n*n))<<24 |
+                pack(rr/alpha,gg/alpha,bb/alpha));
+    }
+
     /**
      * The interior covers UV [1/6, 5/6] at every level. Level 6's outer
      * texel centers are exactly on the edges shared with the next map.

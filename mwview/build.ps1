@@ -85,7 +85,7 @@ try {
     if ($RunTests -or $MapWeaveRoot -or $Wall -or $Benchmark) {
         $cp = "$out$sep$cp"
         $checks = @('tests/sampling/SamplingTest.java', 'tests/net/ProtocolCheck.java', 'tests/moyufu/wallmaps/GridTest.java',
-                    'tests/client/AtlasLayoutTest.java', 'tests/geometry/GeometryProbe.java')
+                    'tests/client/AtlasLayoutTest.java', 'tests/geometry/GeometryProbe.java', 'tests/sampling/ProofTest.java')
         if ($Benchmark) { $checks += 'tests/sampling/BatchBench.java' }
         & $javac -proc:none --release 25 -encoding UTF-8 -cp $cp -d "$build/tests" @checks
         if ($LASTEXITCODE) { throw 'Test compilation failed' }
@@ -98,6 +98,9 @@ try {
             if ($Wall) { $samples += 'wall' }
             & $java -cp $cp mwview.sampling.SamplingTest @samples
             if ($LASTEXITCODE) { throw 'Sampling check failed' }
+            if ($MapWeaveRoot) { & $java -cp $cp mwview.sampling.ProofTest $MapWeaveRoot }
+            else { & $java -cp $cp mwview.sampling.ProofTest }
+            if ($LASTEXITCODE) { throw 'Template and colour probe check failed' }
             & $java -cp $cp mwview.net.ProtocolCheck $build
             if ($LASTEXITCODE) { throw 'Protocol check failed' }
             & $java -cp $cp moyufu.wallmaps.GridTest
