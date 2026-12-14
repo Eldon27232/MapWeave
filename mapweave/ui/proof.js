@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {clamp, factor, fmt} from './model.js';
+import {clamp, factor, fmt, shadowTag, usesShadow} from './model.js';
+import {setupScales} from './scales.js';
 import {gamut, allowedCodes, scanTile} from './gamut.js';
 import {hex, lightness, histogram, percentile, quantize, sampleError, heatLut} from './color.js';
 
@@ -120,7 +121,8 @@ function maskRenderer(bytes,w,h) {
     };
 }
 
-export function setupProof({columnsAt,locate,notify,palette,materials}) {
+export function setupProof({columnsAt,codes,locate,notify,palette,materials}) {
+    const scales=setupScales({palette,codes,image,read:sampler()});
     const onlyOutside=$('onlyOutside');
     const rgb=c=>palette[c].slice(1).match(/../g).map(v=>parseInt(v,16));
     const all=gamut(Object.keys(palette).map(rgb));
@@ -177,10 +179,16 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
         $('worstValue').textContent=number(stats.max);
         $('proofExtra').textContent=stats.legacy?'旧版预览：P95 取自 0.05 分档。':
             'P50 '+number(stats.p50)+'　P90 '+number(stats.p90)+'　P99 '+number(stats.p99)+
-            '\n亮度 RMS '+number(stats.rms_lightness)+'　色度 RMS '+number(stats.rms_chroma);
+            '\n亮度 RMS '+number(stats.rms_lightness)+'　彩度 RMS · C '+number(stats.rms_chroma);
         if (Number.isFinite(stats.min_palette_lightness)) $('proofExtra').textContent+=
             '\n最低单色亮度 L '+number(100*stats.min_palette_lightness)+' / 100'+
             '\n更暗的目标像素 '+fmt(stats.below_palette_pixels)+'（'+number(100*stats.below_palette_pixels/(w*h))+'%）';
+        const shadow=data.report.shadow_detail;
+        if (shadow?.enabled && Number.isFinite(shadow.black_l) && Number.isFinite(shadow.cutoff_l))
+            $('proofExtra').textContent+='\n暗部保色 · 黑位 L '+number(100*shadow.black_l)+
+                '，L ≥ '+number(100*shadow.cutoff_l)+' 时不提亮。';
+        else if (!usesShadow(data.report) && stats.below_palette_pixels>0)
+            $('proofExtra').textContent+='\n阴影发灰时，可在「生成」试用「保留暗部色彩」。';
         drawHistogram();
     }
     function drawHistogram() {
@@ -255,7 +263,7 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
             const p=panes[i],b=p.clip;
             ctx.save();ctx.beginPath();ctx.rect(b.x,b.y,b.w,b.h);ctx.clip();
             const label=raw?'目标图':panes.length===2&&!i?left.selectedOptions[0].text:
-                layout==='heat'?(selected()?'色域外':'色差图')+'　≥ '+number(+threshold.value):data.report.mode+'　线性混色';
+                layout==='heat'?(selected()?'色域外':'色差图')+'　≥ '+number(+threshold.value):data.report.mode+'　线性混色'+shadowTag(data.report);
             let x=Math.max(b.x,p.x)+10,y=Math.max(b.y,p.y)+10;
             ctx.font='12px "Segoe UI", "Microsoft YaHei UI", sans-serif';
             const width=ctx.measureText(label).width+20;
@@ -312,7 +320,8 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
             return;
         }
         const limit=!all.outside(a[0],a[1],a[2])?'可尝试放宽材料或限高':
-            lightness(a)+2e-7<minLight?'暗于可用单色，可适当提亮':'全色盘也无法精确混合';
+            lightness(a)+2e-7>=minLight?'全色盘也无法精确混合':
+            usesShadow(data.report)?'暗于可用单色，已启用暗部保色':'暗于可用单色，可试「保留暗部色彩」';
         el.textContent='线性混色范围外 · '+(hex(a)===hex(b)?'取整后恰好同码':limit);
     }
     async function filterOutside() {
@@ -351,6 +360,7 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
         if (point?.x===x && point.y===y && pinned===lock) return;
         const here=point={x,y};
         pinned=lock;
+        scales.move(x,y,lock);
         const a=read(target,x,y),b=read(mixed,x,y);
         [a,b].forEach((rgba,i)=>{
             const color=hex(rgba);
@@ -413,6 +423,7 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
     left.onchange=async()=>{
         const n=++refToken;
         const alt=alternates[+left.value];
+        if (alt) scales.prefer(+left.value);
         reference=null;setLayout('pair');
         if (!alt) {status();return}
         status('载入对照图…');
@@ -441,7 +452,15 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
         $('recipe').hidden=$('gamutNote').hidden=true;
         const alive=()=>active&&serial===token;
         selectReference(options);
-        $('proofMode').textContent=result.report.mode;
+        $('proofMode').textContent=result.report.mode+shadowTag(result.report);
+        const shadow=result.report.shadow_detail,notice=$('shadowAudit');
+        notice.hidden=!usesShadow(result.report);
+        if (!notice.hidden) {
+            const n=shadow?.changed_pixels;
+            const text=Number.isSafeInteger(n) && n>=0 && n<=w*h?
+                n?'求解时调整了 '+fmt(n)+' 个像素':'没有像素需要调整':'已启用';
+            notice.textContent='暗部保色：'+text+'。色差仍按原目标计算。';
+        }
         status('载入目标与色差…');
         for(const id of ['errorMean','errorP95','errorPct','worstValue','sampleDelta','proofExtra']) $(id).textContent='—';
         for(const el of pair) {
@@ -455,6 +474,7 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
             const imgs=await Promise.all(['original','mixed'].map(name=>image(result.url+name+'.png',w,h)));
             if (!alive()) return;
             [target,mixed]=imgs;
+            scales.load(result,options,target);
             fitImage();
             const next=await errorField(result,target,alive);
             if (!alive()) return;
@@ -471,6 +491,7 @@ export function setupProof({columnsAt,locate,notify,palette,materials}) {
     }
     function close() {
         ++token;++refToken;++scan;active=false;
+        scales.close();
         external=hull=null;
         clearTimeout(inspectTimer);
         cancelAnimationFrame(inspectFrame);inspectFrame=0;

@@ -223,3 +223,65 @@ header #openProject:hover,header #saveProject:hover{color:#fff}
     #proofPanel small,#framePanel small{font-size:11px}
     #proofPanel .block{padding:10px 0}
 }
+
+/* The proof lens lives in the existing scrolling inspector. When both
+   disclosures are closed, they share exactly one line, not a toolbar. */
+#proofDetails:not(:has(details[open])){display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 8px}
+#rangeCheck{font-size:12px;line-height:1.6;font-variant-numeric:tabular-nums}
+#rangeCheck summary{color:#8be8c7;cursor:pointer;padding:3px 0}
+#rangeCheck summary:hover{color:#befbe6}
+#rangeCheck[open]{margin:6px 0 0}
+#rangeCheck[open] summary{font-size:13px;font-weight:600}
+#rangeCheck:not([open]) #rangeBody{display:none}
+#rangeBody{padding-top:8px}
+#rangeBody select{font-size:12px;height:27px;padding:1px 23px 1px 8px}
+#rangeA{gap:6px;min-width:0;color:#cbd4dc}
+#rangeRef{max-width:155px}
+#rangeB{color:#92eace;white-space:nowrap}
+#rangeNotice,#rangeTradeoff{color:var(--warm);margin:7px 0 4px;overflow-wrap:anywhere}
+#rangeSpot{margin:10px 0 5px;color:var(--quiet)}
+#rangeSpot strong{font-weight:500;color:#dfe8ed}
+#rangeSamples{display:flex;align-items:center;gap:7px;margin-bottom:9px}
+#rangeSamples[aria-busy=true] figure{opacity:.38}
+#rangeSamples figure{margin:0;flex:1;min-width:0;text-align:center}
+#rangeSamples canvas{width:100%;height:clamp(78px,10.5vh,117px);display:block;background:#101519}
+#rangeSamples figcaption{font-size:12px;color:#cad4dd;margin-top:4px;overflow-wrap:anywhere}
+#rangeRows{margin-top:6px;line-height:1.3}
+#rangeRows>*{display:grid;width:100%;height:25px;border-radius:4px;align-items:center;padding:0 5px;font-size:12px;gap:3px;grid-template-columns:1fr 1fr;text-align:right;color:#cbd5dc}
+#rangeRows>div{height:21px;color:var(--hint);font-size:11px}
+#rangeRows.comparing>*{grid-template-columns:1.18fr 1fr 1fr 1fr}
+#rangeRows>*>:first-child{text-align:left;white-space:nowrap}
+#rangeRows>button:nth-child(3){margin-bottom:4px}
+#rangeRows>button[aria-pressed=true]{background:#234039;color:#e3fff6}
+#rangeRows>button:hover{background:#31474a}
+#rangeRows .higher{color:var(--warm)}
+#rangeRows .lower{color:var(--mint)}
+#rangeNote{margin:8px 0 0;color:var(--hint);font-size:12px;line-height:1.6}
+@media(max-width:1220px){
+    #rangeRef{max-width:143px}
+    #rangeBody select{font-size:11px;padding-left:5px}
+    #rangeRows>*{padding:0 3px}
+}
+@media(max-height:850px){
+    #rangeSamples canvas{height:70px}
+    #rangeRows>*{height:23px}
+    #rangeNote{line-height:1.45;font-size:11px}
+    #rangeSamples{margin-bottom:6px}
+    #rangeSpot{margin-top:6px}
+    #rangeNote,#rangeTradeoff{margin-top:5px}
+    #rangeBody{padding-top:5px}
+}
+
+#shadowRow{margin-top:14px}
+#shadowHint,#shadowAudit{font-size:12px;line-height:1.6;color:var(--hint);margin-top:7px}
+#shadowRow:not(:has(input:checked))+#shadowHint{display:none}
+#shadowAudit{color:#a7c4bb}
+@media(max-height:820px){#shadowRow{margin-top:10px}}
+
+#rangeSamples .rangeColor{display:flex;align-items:center;justify-content:center;gap:4px;color:#c0cbd3;font:12px/18px Consolas,monospace}
+.rangeColor i{height:13px;width:17px;border:1px solid #ffffff36;border-radius:3px}
+@media(max-width:1220px){
+    #rangeSamples figcaption{font-size:11px}
+    #rangeSamples .rangeColor{font-size:11px;line-height:16px}
+    .rangeColor i{height:11px;width:14px}
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createRelief} from './relief.js';
 import {Columns, SIDE} from './columns.js';
-import {factor} from './model.js';
+import {factor,shadowTag} from './model.js';
 
 const $ = id => document.getElementById(id);
 const surface = $('surface'), sheet = $('sheet'), area = $('canvasArea');
@@ -397,7 +397,7 @@ export function setupViewer(palette, notify, preferences, savePreferences, onTil
             const {mode, settings} = data.report;
             const add = (file, text) => {
                 if (data === result && file === activeFile()) return;
-                select.add(new Option((variants.length > 1 ? mode+' ' : '') + text,mode+'/'+file));
+                select.add(new Option((variants.length > 1 ? mode+' ' : '') + text + shadowTag(data.report),mode+'/'+file));
             };
             add('map','地图像素');
             if (mode !== '1:1') add('mixed','线性混色');
@@ -408,7 +408,7 @@ export function setupViewer(palette, notify, preferences, savePreferences, onTil
         if (select.selectedIndex < 0) select.selectedIndex = 0;
         $('beforeLabel').textContent = select.selectedOptions[0].text;
         $('afterLabel').textContent = (variants.length > 1 ? result.report.mode+' ' : '') +
-            (view==='map' ? '地图像素' : distance.selectedOptions[0].text);
+            (view==='map' ? '地图像素' : distance.selectedOptions[0].text) + shadowTag(result.report);
         if (select.value === 'original') return result.url+'original.png';
         const [mode, file] = select.value.split('/');
         if (mode==='previous') return prior[+file].url+'mixed.png';
@@ -742,6 +742,7 @@ export function setupViewer(palette, notify, preferences, savePreferences, onTil
         show(three?'relief':'map');
     }
     return {load,clear,reset,actual,jump,construction,goToTile,columnsAt,locate,
+        codes:(...args)=>columns?.codes(...args),
         marks:set=>{built=set;schedule()},
         selection:()=>selected&&result?(selected.row-1)*result.report.map_tiles[0]+selected.col-1:null,
         tileInfo:(row,col)=>tiles?.get(row+'-'+col)};

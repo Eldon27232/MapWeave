@@ -75,6 +75,18 @@ export function recipe(source,frame,tone) {
     return out;
 }
 
+// A rendering intent, not a source edit. Omitting false keeps default
+// recipes (including the bundled example and old projects) byte-compatible.
+export function shadowConfig(value) {
+    if (value===undefined || value===false) return {};
+    if (value===true) return {shadow_detail:true};
+    throw Error('暗部保色选项无效');
+}
+export function usesShadow(report) {
+    return (report?.shadow_detail?.enabled??report?.settings?.shadow_detail)===true;
+}
+export const shadowTag = report => usesShadow(report)?' · 暗部':'';
+
 // Use settings that can affect the placed blocks, not transient IDs or
 // machine options. A re-opened project can recover the correct checklist,
 // while two identically sized crops cannot silently inherit one another.
@@ -85,7 +97,8 @@ export function planKey(report,config) {
         mode==='1:1'?null:config.quality,height,accuracy,
         [...exclude].sort(),Object.entries(costs).sort(([a],[b])=>a<b?-1:a>b?1:0),
         cost_weight,distances,frame&&[frame.width,frame.height,frame.x,frame.y,frame.w,frame.h,frame.filter],
-        tone&&[tone.exposure,tone.contrast,tone.saturation]]);
+        tone&&[tone.exposure,tone.contrast,tone.saturation],
+        ...(config.shadow_detail===true?['shadow_detail']:[])]);
 }
 
 export function nextUnbuilt(count,done,from) {

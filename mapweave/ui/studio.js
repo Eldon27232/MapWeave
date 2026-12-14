@@ -5,7 +5,7 @@ import {setupStock,materialMatcher} from './stock.js';
 import {setupBuild} from './build.js';
 import {setupFraming} from './framing.js';
 import {setupProof} from './proof.js';
-import {fmt, validModes, validQuality, cpuOnly, factor, wallInfo, readFrame, readTone, recipe} from './model.js';
+import {fmt, validModes, validQuality, cpuOnly, factor, wallInfo, readFrame, readTone, recipe, shadowConfig, shadowTag} from './model.js';
 
 const $=id=>document.getElementById(id);
 const host=window.chrome?.webview;
@@ -36,7 +36,8 @@ const framing=setupFraming({onChange:update,setMode:value=>{setMode(value);saveP
 function config(){
     return {mode,quality:mode==='1:1'?undefined:$('quality').value,
         height:+$('height').value,accuracy:+$('precision').value/100,backend:$('backend').value,
-        allow:[],exclude:[...excluded].sort(),costs,split:$('split').checked,...advanced,...framing.current()};
+        allow:[],exclude:[...excluded].sort(),costs,split:$('split').checked,...advanced,
+        ...shadowConfig($('shadowDetail').checked),...framing.current()};
 }
 const defaults=config();
 let personal=defaults,demoSettings;
@@ -44,7 +45,7 @@ function savePreferences(){
     if(!catalog || project || loading)return;
     try{
         // A recipe belongs to the selected file, never to unrelated pictures.
-        const {frame,tone,...options}=config();
+        const {frame,tone,shadow_detail,...options}=config();
         const sample=input?.demo && JSON.stringify(options)===JSON.stringify(demoSettings);
         if (!sample) personal={...options,backend:preferredBackend,quality:$('quality').value};
         // Looking around the example should not silently adopt its material
@@ -66,6 +67,7 @@ function validateSettings(c,source=null){
         height:c.height,accuracy:c.accuracy,backend:c.backend,
         allow:[],exclude:[...selection.excluded].sort(),costs:selection.costs,split:c.split,
         threads:c.threads,cost_weight:selection.weight,distances:c.distances,
+        ...shadowConfig(c.shadow_detail),
         ...source?recipe(source,readFrame(c.frame,source),readTone(c.tone)):{}};
 }
 function applySettings(c){
@@ -73,6 +75,7 @@ function applySettings(c){
     advanced={threads:c.threads,cost_weight:c.cost_weight,distances:c.distances};
     $('height').value=c.height;$('precision').value=Math.round(c.accuracy*100);
     preferredBackend=c.backend;$('quality').value=c.quality??'high';$('split').checked=c.split;
+    $('shadowDetail').checked=c.shadow_detail===true;
     setMode(c.mode);
     $('height').oninput();$('precision').oninput();syncMats();
 }
@@ -112,7 +115,7 @@ function trackChanges(){
     if(input && lastSaved && !loading && !saving)setDirty(lastSaved!==signature());
 }
 function references(){
-    return [...results.filter(d=>d!==current).map(d=>({url:d.url,label:'本次 '+d.report.mode+' 混色'})),...prior];
+    return [...results.filter(d=>d!==current).map(d=>({url:d.url,report:d.report,label:'本次 '+d.report.mode+' 混色'+shadowTag(d.report)})),...prior];
 }
 function changeStage(next){
     if((!input && next!=='generate') || (!current && (next==='proof'||next==='build')))return;
@@ -214,6 +217,7 @@ $('water').onchange=()=>{
     syncMats();savePreferences();
 };
 $('split').onchange=()=>{update();savePreferences()};
+$('shadowDetail').onchange=()=>update();
 $('backend').onchange=()=>{preferredBackend=$('backend').value;update();savePreferences()};
 $('quality').onchange=()=>{setMode(mode);savePreferences()};
 $('reset').onclick=()=>{
@@ -334,7 +338,7 @@ $('history').onclick=()=>{
         const itemButton=document.createElement('button');
         itemButton.className='exportItem';
         const body=document.createElement('span'),title=document.createElement('strong'),description=document.createElement('small');
-        title.textContent=(i?'方案 '+(i+1):'最近一次')+'　'+mode+' · '+qualityName(c.quality)+' · '+c.height+' 层';
+        title.textContent=(i?'方案 '+(i+1):'最近一次')+'　'+mode+' · '+qualityName(c.quality)+' · '+c.height+' 层'+(c.shadow_detail?' · 暗部保色':'');
         description.textContent=(c.frame?.width??input.w)+' × '+(c.frame?.height??input.h)+' px　·　'+
             (c.mode==='both'?'1:4 ':'')+'平均色差 '+item.mean.toFixed(2)+'　·　'+fmt(item.blocks)+' 方块';
         body.append(title,description);itemButton.append(body);
@@ -396,7 +400,7 @@ function compatibleResults(old,c) {
     const geometry=JSON.stringify(frame(c.frame));
     return old.filter(d=>JSON.stringify(frame(d.report.settings.frame))===geometry &&
         d.report.original.every((n,i)=>n===results[0].report.original[i])).map(d=>({
-            url:d.url,label:'上次 '+d.report.mode+' · '+qualityName(d.report.quality)
+            url:d.url,report:d.report,previous:true,label:'上次 '+d.report.mode+' · '+qualityName(d.report.quality)+shadowTag(d.report)
         }));
 }
 async function receive(m){
@@ -694,7 +698,7 @@ const ready=(async()=>{
     }catch{syncMats();notify('无法读取上次的设置，已使用默认参数')}
     viewer=setupViewer(palette,notify,preview,savePreferences,index=>build.select(index));
     build=setupBuild({stock,chip,viewer,changed:trackChanges,notify});
-    proof=setupProof({columnsAt:viewer.columnsAt,palette,materials,notify,locate:(x,y,three,id)=>{
+    proof=setupProof({columnsAt:viewer.columnsAt,codes:viewer.codes,palette,materials,notify,locate:(x,y,three,id)=>{
         changeStage('generate');viewer.locate(x,y,three,id);
     }});
     changeStage('generate');
@@ -709,7 +713,7 @@ ready.then(async()=>{
     demoSettings=validateSettings({...settings,accuracy:Math.round(settings.accuracy*100)/100});
     setSource({w,h,demo:true,name:'富士暮色.png',url:demoURL+'original.png',image:img});
     $('example').textContent='示例 · '+available_colors+' 色';
-    $('example').title=settings.mode+' · '+qualityName(settings.quality)+' · 限高 '+settings.height+' 层'+
+    $('example').title=settings.mode+' · '+qualityName(settings.quality)+shadowTag(demo.report)+' · 限高 '+settings.height+' 层'+
         (settings.exclude.length?' · 禁用 '+settings.exclude.map(id=>catalog.get(id)?.name??id).join('、'):'');
     results=[demo];configAtRun=demoSettings;
     saveSnapshot(demoSettings,demo);markSaved();display(demo);

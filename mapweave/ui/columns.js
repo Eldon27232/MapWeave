@@ -84,6 +84,40 @@ export class Columns {
         return {y: data[i] + data[i+1] * 256, code: data[i+2], depth: data[i+3]};
     }
 
+    // A bounded block of *native* MapColor codes for a proof loupe. Use
+    // projection X/Z here just like at(); the caller adds the north row.
+    // Fetch at most one page-row at a time so quick pointer moves do not
+    // queue a screenful of work, and never substitute the coarse overview.
+    async codes(x,z,w,h,alive=()=>true) {
+        if (![x,z,w,h].every(Number.isInteger) || x<0 || z<0 || w<1 || h<1 ||
+            w>1024 || h>1024 || x+w>this.width || z+h>this.length) return null;
+        await this.load();
+        if (!alive() || (this.legacy && this.step>1)) return null;
+        const result=new Uint8Array(w*h);
+        const copy=(source,stride,sx,sz,dx,dz,width,height)=>{
+            for (let j=0;j<height;j++) {
+                let read=((sz+j)*stride+sx)*4+2,write=(dz+j)*w+dx;
+                for(let i=0;i<width;i++,read+=4) result[write++]=source[read];
+            }
+        };
+        if (this.step===1) {
+            copy(this.overview,this.width,x,z,0,0,w,h);
+            return result;
+        }
+        for (let b=z;b<z+h;b+=SIDE-b%SIDE) {
+            const tasks=[];
+            for (let a=x;a<x+w;a+=SIDE-a%SIDE) {
+                tasks.push(this.chunk(this.pageId(a,b)).then(page=>{
+                    if (alive()) copy(page,SIDE,a%SIDE,b%SIDE,a-x,b-z,
+                        Math.min(SIDE-a%SIDE,x+w-a),Math.min(SIDE-b%SIDE,z+h-b));
+                }));
+            }
+            await Promise.all(tasks);
+            if (!alive()) return null;
+        }
+        return result;
+    }
+
     // Optional (0.7+) per-map metadata. Older previews retain navigation.
     async tiles() {
         const response = await fetch(this.url + 'tiles.csv', {signal: this.abort.signal});

@@ -157,6 +157,8 @@
         <div class="row"><label for="precision">色彩精度</label><span class="push"></span><div class="number"><input type="number" min="0" max="100" value="70" id="precision"><span>%</span></div></div>
         <input type="range" min="0" max="100" value="70" id="precisionRange" aria-label="色彩精度"><div class="ends"><span>更平滑</span><span>更精准</span></div>
       </div>
+      <label class="row toggle" id="shadowRow">保留暗部色彩 <i data-icon="info" title="适合暗蓝等阴影在地图里变成灰色的图片。适当提亮暗部，尽量保留颜色和层次；不改原图或校色目标。"></i><span class="push"></span><input id="shadowDetail" type="checkbox" aria-describedby="shadowHint"></label>
+      <div class="hint" id="shadowHint">阴影会变亮，逐点色差可能增加。校色仍与原目标对比。</div>
     </div>
     <div class="block">
       <button id="materials" class="row"><span>可用材料</span><span class="push"></span><span id="matCount"></span><i data-icon="next"></i></button>
@@ -218,6 +220,7 @@
     <div class="block">
       <div class="row"><label>色差分布</label><span class="push"></span>
         <span id="proofMode" class="tag"></span><span class="hint" title="OKLab 欧氏距离乘以 100，数值越低越接近目标">ΔE OK × 100</span></div>
+      <div id="shadowAudit" hidden></div>
       <div id="proofValues">
         <div>平均值<strong id="errorMean">—</strong></div>
         <div title="95% 像素的色差不大于该值">P95<strong id="errorP95">—</strong></div>
@@ -235,11 +238,40 @@
         仅标出色域外<span class="push"></span><span id="gamutTotal" class="hint"></span><input id="onlyOutside" type="checkbox">
       </label>
       <button id="worst" class="row" data-icon="locate">定位最大色差<span class="push"></span><span id="worstValue"></span><i data-icon="next"></i></button>
+      <div id="proofDetails">
       <details class="explain"><summary>计算口径与更多指标</summary>
         <div id="proofExtra"></div>
         <div>逐组线性混色与求解目标比较，含白底合成像素。热图与比例按 0.05 分档，最高档合并 ≥ 12.725；直方图纵轴为对数。阈值不是还原率。</div>
+        <div>远近对照：近看列出每组地图方块最大与最小亮度之差（ΔL × 100）的全图平均，以及跨度大于 20 的组占比。缩小按左上对齐的不重叠区域在线性光中分别平均目标和地图颜色，边缘只计实际覆盖，按目标像素数加权。色偏 RMS 计入 a、b 两轴，含色相变化，与彩度 C 差不等价。单位均为 OKLab × 100，百分比之差用百分点表示。差值取自未舍入的原始统计，可能与表中数值相减相差一位尾数。</div>
         <div>色域指可用颜色在线性 RGB 下连续混合的凸包。域外仍可能因 8 位取整而同码；域内受方块数、地形和邻接限制，也未必能完全匹配。筛选只影响热图及命中比例，其他统计按全图计算。</div>
       </details>
+      <details id="rangeCheck" hidden>
+        <summary title="检查小色块近看的反差和图像缩小后的色差">远近对照</summary>
+        <div id="rangeBody">
+          <div class="row" id="rangeChoice">
+            <label id="rangeA" class="row">A<select id="rangeRef" aria-label="选择要核对的方案 A"></select></label>
+            <span class="push"></span><span id="rangeB"></span>
+          </div>
+          <div id="rangeNotice" role="status" hidden></div>
+          <div class="row" id="rangeSpot"><strong id="rangeScale"></strong><span class="push"></span><span id="rangeCoords"></span></div>
+          <div id="rangeSamples">
+            <figure><canvas aria-label="目标局部"></canvas><figcaption>目标</figcaption></figure>
+            <figure id="rangeBefore" hidden><canvas aria-label="方案 A 局部"></canvas><figcaption></figcaption></figure>
+            <figure><canvas aria-label="本次局部"></canvas><figcaption></figcaption></figure>
+          </div>
+          <div class="row"><label for="rangeMetric">全图 · OKLab × 100</label><span class="push"></span>
+            <select id="rangeMetric" aria-label="原尺寸与缩小后的全图及取样指标">
+              <option value="mean">平均色差 ΔE</option>
+              <option value="light">亮度 RMS · L</option>
+              <option value="ab">色偏 RMS · ab</option>
+            </select>
+          </div>
+          <div id="rangeRows" aria-label="点击行切换局部取样尺度"></div>
+          <div id="rangeTradeoff" hidden></div>
+          <p id="rangeNote">点图锁定，点表切换。近看 ΔL 为组内亮度跨度，占比差用百分点。线性光缩小，非游戏截图。</p>
+        </div>
+      </details>
+      </div>
     </div>
     <div class="block">
       <div class="row"><label>像素取样</label><span class="push"></span><span class="hint" id="probeHint">单击锁定</span></div>
@@ -379,8 +411,10 @@
  <div class="dialogContent helpText">
   <h3>01　构图</h3><p>拖入 PNG、JPEG、BMP、WebP，或打开 .mwproject 工程。直接生成保留原尺寸。进入「构图」按目标像素或地图墙列数、行数取景。拖动平移，滚轮缩放，方向键微调。留白会以透明像素送入引擎，白底合成后仍生成方块。</p>
   <h3>02　生成</h3><p>1:1、1:4、1:9 每个目标像素对应 1、4、9 格。1:9 按地图张数取整时，右侧或底部可能少 1–2 格。快速模式可先试排；超高保真和 1:9 使用 CPU。高度大于一层时程序可沿南北方向调整明暗。点击「方案」恢复最近生成的参数。</p>
+  <p>如果暗蓝阴影变成一片灰，可试「保留暗部色彩」。它在求解时提亮阴影，尽量保留色彩和层次，逐点色差可能增加。它不修改原图，也不改变校色目标。先关闭生成一次，再打开重新生成，就能在「远近对照」里核对取舍。此选项随工程和方案保存，新图片默认关闭。</p>
   <h3>03　校色</h3><p>「地图像素」显示游戏色码，「空间混色」按线性光合成，可切换观看距离。「校色」同步显示目标和混色结果，点击锁定像素，按空格暂看目标图。色差越低越接近目标，热图按阈值标出偏差，可直接跳到对应方块。</p>
   <p>锁定取样后，点色块选择组成混色的具体方块。启用「仅标出色域外」可检查哪些颜色超出当前材料的连续混色范围。把热图阈值降至 0 可查看全部域外像素。</p>
+  <p>「远近对照」能检查近看时每组的明暗反差，也能看缩小后的偏色。点表格中的尺度，局部图会跟随采样点。原尺寸及缩小后可切换「平均色差」「亮度」「色偏」：局部显示选中区域的 ΔE、带正负号的亮度差 ΔL 或 a、b 两轴色偏 Δab。色值四舍五入到 8 位，误差按取整前的颜色计算。仅当两次生成的目标像素完全一致时，才显示方案 A 与本次 B 的全图差值。</p>
   <h3>04　施工</h3><p>分格行列从 1 开始，投影坐标从 0 开始。左击锁定，右击居中锁定；切到三维查看该区域，放大后自动载入逐格结构。施工页标记已完成的地图，点「材料与备货」录入库存。使用主世界 0 级地图。投影原点 X = 128m − 64、Z = 128n − 65，m 和 n 为整数。选无雪空地，不旋转或镜像。含水树叶要逐格注水。</p>
   <h3>05　保存与导出</h3><p>工程含原图、设置、方案与施工记录，不含生成结果。重开后需重新生成。临时结果在换图、重新生成或关闭前请另行导出。</p>
   <p><strong>分享前请留意隐私：</strong>.mwproject 内嵌完整原文件，包括裁切掉的画面，以及可能记录拍摄地点、时间和设备的 EXIF 信息。只分享施工成果时，建议单独导出投影与模板。</p>

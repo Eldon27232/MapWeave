@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {applyTone,heatLut,histogram,percentile,quantize,sampleError} from '../color.js';
 import {canvasSize,cpuOnly,fitFrame,moveFrame,neutral,nextUnbuilt,originalFrame,
-        packMarks,planKey,readFrame,readTone,recipe,unpackMarks,wallInfo,wallSize,zoomFrame} from '../model.js';
+        packMarks,planKey,readFrame,readTone,recipe,shadowConfig,shadowTag,usesShadow,unpackMarks,wallInfo,wallSize,zoomFrame} from '../model.js';
 import {allowedCodes,gamut,scanTile} from '../gamut.js';
 import {packStock,stockPlan,stockTable,unpackStock} from '../stock.js';
 
@@ -148,4 +148,23 @@ test('packed stock can be edited in chests, shulkers, stacks or items without hi
     assert.equal(plan.missing,170);assert.equal(plan.boxes,1);
     assert.equal(plan.rows[0].excess,45);
     assert.equal(stockTable(plan.rows,5).split('\r\n')[1].split('\t')[7],'45');
+});
+
+test('shadow intent is strictly optional, distinct from source tone, and backward-compatible for saved plans',()=>{
+    assert.deepEqual(shadowConfig(),{});
+    assert.deepEqual(shadowConfig(false),{});
+    assert.deepEqual(shadowConfig(true),{shadow_detail:true});
+    for(const bad of [1,0,null,'true','false',{}]) assert.throws(()=>shadowConfig(bad));
+    assert.equal(shadowTag({}),'');
+    assert.ok(usesShadow({settings:shadowConfig(true)}));
+    assert.ok(shadowTag({shadow_detail:{enabled:true,changed_pixels:0}}).includes('暗部'));
+    assert.equal(usesShadow({settings:shadowConfig(true),shadow_detail:{enabled:false}}),false);
+    for (const [mode,k] of [['1:1',1],['1:4',2],['1:9',3]]) {
+        const report={generator_version:'0.8.0',mode,original:[8,4],map_pixels:[8*k,4*k]};
+        const cfg={height:32,quality:'high',accuracy:.8};
+        const legacy=JSON.stringify(['0.8.0',mode,[8,4],[8*k,4*k],k===1?null:'high',32,.8,[],[],null,null,null,null]);
+        assert.equal(planKey(report,cfg),legacy);
+        assert.equal(planKey(report,{...cfg,shadow_detail:false}),legacy);
+        assert.notEqual(planKey(report,{...cfg,shadow_detail:true}),legacy);
+    }
 });

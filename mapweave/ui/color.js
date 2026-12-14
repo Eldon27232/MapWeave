@@ -5,7 +5,7 @@ const decode = s => s<=.04045 ? s/12.92 : ((s+.055)/1.055)**2.4;
 const lin = Float64Array.from({length:256},(_,i)=>decode(i/255));
 export const linear = rgb => [lin[rgb[0]],lin[rgb[1]],lin[rgb[2]]];
 export const lightness = rgb => lab(...linear(rgb))[0];
-const encode = c => Math.round(255*(c<=.0031308 ? 12.92*c : 1.055*c**(1/2.4)-.055));
+export const encode = c => Math.round(255*(c<=.0031308 ? 12.92*c : 1.055*c**(1/2.4)-.055));
 const lut = Uint8Array.from({length:65537},(_,i)=>encode(i/65536));
 const toByte = c => lut[Math.round(clamp(c,0,1)*65536)];
 
@@ -26,7 +26,7 @@ export function applyTone(data,{exposure,contrast,saturation}) {
     return data;
 }
 
-function lab(r,g,b) {
+export function lab(r,g,b) {
     const l=Math.cbrt(.41222146*r+.53633255*g+.051445995*b);
     const m=Math.cbrt(.2119035*r+.6806995*g+.10739696*b);
     const s=Math.cbrt(.08830246*r+.28171885*g+.6299787*b);
