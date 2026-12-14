@@ -31,7 +31,10 @@ try {
     if($LASTEXITCODE){throw 'Cannot export source tree.'}
     [IO.Compression.ZipFile]::ExtractToDirectory($source,$tree)
     $cargoHome=if($env:CARGO_HOME){[IO.Path]::GetFullPath($env:CARGO_HOME)}else{Join-Path $HOME '.cargo'}
-    $argsRust=@("--remap-path-prefix=$tree=/src","--remap-path-prefix=$cargoHome=/cargo","--remap-path-prefix=$HOME=/home/builder")
+    # rustc applies the last matching rule. Remap the more specific paths last
+    # so a Cargo cache under the profile never exposes its local parent folders.
+    $argsRust=@("--remap-path-prefix=$HOME=/home/builder","--remap-path-prefix=$work=/build",
+                "--remap-path-prefix=$cargoHome=/cargo","--remap-path-prefix=$tree=/src")
     $hostLine=(rustc -vV | Where-Object { $_ -like 'host:*' })
     if($hostLine -notmatch 'host: x86_64-pc-windows-(gnu|msvc)$'){throw 'Use an x86_64 Windows Rust toolchain.'}
     # The self-contained GNU toolchain has no external assembler for raw-dylib.
@@ -44,9 +47,22 @@ try {
     if($LASTEXITCODE){throw 'Engine build failed.'}
     & cargo test @common
     if($LASTEXITCODE){throw 'Engine checks failed.'}
+    $measure=@('--release','--locked','--manifest-path',"$tree/verify/metrics/Cargo.toml")
+    if($Offline){$measure+='--offline'}
+    & cargo test @measure
+    if($LASTEXITCODE){throw 'Map diagnostics checks failed.'}
     Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/mapweave.exe" -Destination $tree
-    & "$tree/desktop/build.ps1" -Cache $Cache -Compiler $Compiler
+    & "$tree/desktop/build.ps1" -Cache $Cache -Compiler $Compiler -Offline:$Offline
     if($LASTEXITCODE){throw 'Desktop build failed.'}
+    foreach($file in 'mapweave.exe','MapWeave-Studio.exe'){
+        $bytes=[IO.File]::ReadAllBytes("$tree/$file")
+        foreach($encoding in [Text.Encoding]::UTF8,[Text.Encoding]::Unicode){
+            $strings=$encoding.GetString($bytes)
+            if($strings -match '(?i)[a-z]:[/\\]users[/\\]|/home/builder[/\\]|MapWeave-package-'){
+                throw "Unexpected local build path in $file"
+            }
+        }
+    }
     & "$tree/mapweave.exe" --demo --size 65x67 --mode both --backend cpu --split --out "$work/replay"
     if($LASTEXITCODE){throw 'Packaged CLI smoke test failed.'}
     foreach($mode in '1x1','1x4'){

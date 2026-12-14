@@ -39,7 +39,8 @@ foreach ($key in $sources.Keys) {
   else{foreach ($name in $measure.Keys){$results[$name]=$measure[$name]}}
 }
 $results|ConvertTo-Json -Depth 6|Set-Content -Encoding utf8 (Join-Path $Out 'metrics.json')
+function Format-Metric($value) { if ($null -ne $value){ [Math]::Round([double]$value,3) } }
 foreach($name in 'flat','ramp','detail','image','warm'){
   $entry=$results[$name]
-  [pscustomobject]@{Set=$name;Peak=[math]::Round($entry.peak_non_dc_x100,3);Check=[math]::Round($entry.checker_period2_x100,3);Stripe=[math]::Round($entry.stripe_period2_x100,3);JumpPct=[math]::Round($entry.adjacent_L_jump_gt15_pct,3);HiPct=[math]::Round($entry.chip_L_range_gt20_pct,3);AB=[math]::Round($entry.low_frequency_ab_rms_x100,3);Delta=[math]::Round($entry.oklab_mean_x100,3);Gain=if($null -ne $entry.edge_gain){[math]::Round($entry.edge_gain,3)}}
+  [pscustomobject]@{Set=$name;Peak=(Format-Metric $entry.peak_non_dc_x100);Check=(Format-Metric $entry.checker_period2_x100);Stripe=(Format-Metric $entry.stripe_period2_x100);JumpPct=(Format-Metric $entry.adjacent_L_jump_gt15_pct);HiPct=(Format-Metric $entry.chip_L_range_gt20_pct);AB=(Format-Metric $entry.low_frequency_ab_rms_x100);Delta=(Format-Metric $entry.oklab_mean_x100);Gain=if($null -ne $entry.edge_gain){(Format-Metric $entry.edge_gain)}}
 }

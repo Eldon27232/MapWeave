@@ -114,7 +114,9 @@ fn sum(a: &[f64; N], b: &[f64; N]) -> f64 {
 // Average absolute amplitudes across local patches instead of cancelling
 // opposite phases in a single global transform. No dependence on total AC.
 fn spectrum(mut e: Mat) -> [f64; 4] {
-    let (cos, sin) = (table(f64::cos), table(f64::sin));
+    // The trigonometric basis is common to every patch, even on multi-map walls.
+    static BASIS: std::sync::OnceLock<(Mat, Mat)> = std::sync::OnceLock::new();
+    let (cos, sin) = BASIS.get_or_init(|| (table(f64::cos), table(f64::sin)));
     let mean = e.iter().flatten().sum::<f64>() / (N * N) as f64;
     for z in 0..N {
         for x in 0..N {
@@ -148,13 +150,14 @@ fn spectrum(mut e: Mat) -> [f64; 4] {
 struct Stats {
     pixels: usize,
     de: f64,
+    distances: Vec<f32>,
     variation: f64,
     high: usize,
     jumps: usize,
     neighbors: usize,
     low_chroma: f64,
     low_light: f64,
-    low_windows: usize,
+    low_weight: f64,
     detail_dot: f64,
     detail_ref: f64,
     detail_error: f64,
@@ -163,12 +166,21 @@ struct Stats {
     windows: usize,
 }
 impl Stats {
-    fn report(&self) -> Value {
+    fn report(mut self) -> Value {
         let groups = self.pixels as f64;
-        let amp = self.spectrum.map(|v| 100. * v / self.windows as f64);
+        let amp = self
+            .spectrum
+            .map(|v| (self.windows > 0).then(|| 100. * v / self.windows as f64));
+        self.distances.sort_unstable_by(f32::total_cmp);
+        // Empirical order statistics: rank floor(N * p), with zero-based indexing.
+        let q = |percent: usize| 100. * f64::from(self.distances[self.pixels * percent / 100]);
         let edges = self.edges > 0;
         json!({
             "oklab_mean_x100":100.*self.de/groups,
+            "oklab_p50_x100":q(50),
+            "oklab_p90_x100":q(90),
+            "oklab_p99_x100":q(99),
+            "spectrum_windows":self.windows,
             "chip_L_range_mean_x100":100.*self.variation/groups,
             "chip_L_range_gt20_pct":100.*self.high as f64/groups,
             "adjacent_L_jump_gt15_pct":100.*self.jumps as f64/self.neighbors as f64,
@@ -176,8 +188,8 @@ impl Stats {
             "checker_period2_x100":amp[1],
             "stripe_period2_x100":amp[2],
             "stripe_period8_or_16_x100":amp[3],
-            "low_frequency_ab_rms_x100":100.*(self.low_chroma/self.low_windows as f64).sqrt(),
-            "low_frequency_L_rms_x100":100.*(self.low_light/self.low_windows as f64).sqrt(),
+            "low_frequency_ab_rms_x100":100.*(self.low_chroma/self.low_weight).sqrt(),
+            "low_frequency_L_rms_x100":100.*(self.low_light/self.low_weight).sqrt(),
             "edge_gain":edges.then(||self.detail_dot/self.detail_ref),
             "edge_rmse_x100":edges.then(||100.*(self.detail_error/self.edges as f64).sqrt()),
             "edge_count":self.edges,
@@ -188,8 +200,10 @@ impl Stats {
     fn tile(&mut self, source: &RgbImage, map: &RgbImage, mixed: &RgbImage, x0: u32, z0: u32) {
         let mut target = [[[0.; 3]; 64]; 64];
         let mut mean = target;
-        for z in 0..64usize {
-            for x in 0..64usize {
+        let width = (source.width() - x0).min(64) as usize;
+        let height = (source.height() - z0).min(64) as usize;
+        for z in 0..height {
+            for x in 0..width {
                 let (px, pz) = (x0 + x as u32, z0 + z as u32);
                 let src = srgb_to_linear(source.get_pixel(px, pz).0);
                 target[z][x] = src;
@@ -216,7 +230,9 @@ impl Stats {
                 let m = linear_to_oklab(avg);
                 self.variation += (hi - lo) as f64;
                 self.high += usize::from(hi - lo > 0.2);
-                self.de += norm(diff(m, t));
+                let distance = norm(diff(m, t));
+                self.de += distance;
+                self.distances.push(distance as f32);
                 self.pixels += 1;
                 for (dx, dz) in [(1, 0), (0, 1)] {
                     if x < dx || z < dz {
@@ -235,29 +251,33 @@ impl Stats {
                 }
             }
         }
-        for z in (0..64).step_by(8) {
-            for x in (0..64).step_by(8) {
+        for z in (0..height).step_by(8) {
+            for x in (0..width).step_by(8) {
+                let end_z = (z + 8).min(height);
+                let end_x = (x + 8).min(width);
+                let samples = ((end_x - x) * (end_z - z)) as f32;
+                let weight = f64::from(samples) / 64.;
                 let mut a = [0.; 3];
                 let mut b = a;
-                for zz in z..z + 8 {
-                    for xx in x..x + 8 {
+                for zz in z..end_z {
+                    for xx in x..end_x {
                         for c in 0..3 {
-                            a[c] += mean[zz][xx][c] / 64.;
-                            b[c] += target[zz][xx][c] / 64.;
+                            a[c] += mean[zz][xx][c] / samples;
+                            b[c] += target[zz][xx][c] / samples;
                         }
                     }
                 }
                 let [l, u, v] = diff(linear_to_oklab(a), linear_to_oklab(b));
-                self.low_chroma += (u * u + v * v) as f64;
-                self.low_light += (l * l) as f64;
-                self.low_windows += 1;
+                self.low_chroma += (u * u + v * v) as f64 * weight;
+                self.low_light += (l * l) as f64 * weight;
+                self.low_weight += weight;
             }
         }
 
         let mut l_error = [[0.0_f32; 128]; 128];
         let mut y_error = [[0.0_f64; 128]; 128];
-        for z in 0..128usize {
-            for x in 0..128usize {
+        for z in 0..2 * height {
+            for x in 0..2 * width {
                 let lin = srgb_to_linear(map.get_pixel(2 * x0 + x as u32, 2 * z0 + z as u32).0);
                 let t = target[z / 2][x / 2];
                 y_error[z][x] = y(lin) - y(t);
@@ -274,6 +294,10 @@ impl Stats {
         }
         for oz in [0, N] {
             for ox in [0, N] {
+                // Never invent edge pixels just to fill a spectrum window.
+                if oz + N > height * 2 || ox + N > width * 2 {
+                    continue;
+                }
                 let tile =
                     std::array::from_fn(|z| std::array::from_fn(|x| y_error[oz + z][ox + x]));
                 let bins = spectrum(tile);
@@ -291,12 +315,17 @@ fn run(dir: &Path, probe: bool) -> Result<Value, Box<dyn Error>> {
     let map = image::open(dir.join("map.png"))?.into_rgb8();
     let mixed = image::open(dir.join("mixed.png"))?.into_rgb8();
     let (w, h) = original.dimensions();
-    assert!(
-        w % 64 == 0 && h % 64 == 0,
-        "Diagnostic images must contain whole 64x64 tiles"
-    );
-    assert_eq!(mixed.dimensions(), (w, h));
-    assert_eq!(map.dimensions(), (2 * w, 2 * h));
+    if w == 0
+        || h == 0
+        || mixed.dimensions() != (w, h)
+        || w.checked_mul(2) != Some(map.width())
+        || h.checked_mul(2) != Some(map.height())
+    {
+        return Err(
+            "Expected a non-empty 1:4 export: mixed = original, map = 2× original on both axes."
+                .into(),
+        );
+    }
     if probe {
         assert_eq!(original, chart(), "Wrong probe");
     }
@@ -354,4 +383,40 @@ fn constant_and_periodic_residuals() {
     let stripes =
         std::array::from_fn(|_| std::array::from_fn(|x| if x % 2 == 0 { 0.25 } else { -0.25 }));
     assert!((spectrum(stripes)[2] - 0.25).abs() < 1e-10);
+}
+
+#[test]
+fn cropped_tiles_cover_every_pixel_without_padding() {
+    for (w, h) in [(1, 1), (65, 67), (64, 32), (128, 95)] {
+        let original = RgbImage::from_fn(w, h, |x, z| Rgb([x as u8, 142, z as u8]));
+        let map = RgbImage::from_fn(w * 2, h * 2, |x, z| *original.get_pixel(x / 2, z / 2));
+        let mut s = Stats::default();
+        for z in (0..h).step_by(64) {
+            for x in (0..w).step_by(64) {
+                s.tile(&original, &map, &original, x, z);
+            }
+        }
+        assert_eq!(s.low_weight, f64::from(w * h) / 64.);
+        let r = s.report();
+        assert_eq!(r["groups"], w * h);
+        assert_eq!(r["spectrum_windows"], (w / 32) * (h / 32));
+        assert_eq!(r["peak_non_dc_x100"].is_null(), w < 32 || h < 32);
+        for name in [
+            "oklab_mean_x100",
+            "oklab_p90_x100",
+            "low_frequency_L_rms_x100",
+            "low_frequency_ab_rms_x100",
+        ] {
+            assert_eq!(r[name], 0.);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "mixed.png differs from physical 2x2 mean at (64,1)")]
+fn a_bad_pixel_in_the_last_partial_tile_is_not_lost() {
+    let original = RgbImage::new(65, 2);
+    let mut mixed = original.clone();
+    mixed.put_pixel(64, 1, Rgb([255; 3]));
+    Stats::default().tile(&original, &RgbImage::new(130, 4), &mixed, 64, 0);
 }

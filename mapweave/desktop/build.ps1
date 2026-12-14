@@ -1,6 +1,7 @@
 # Run with PowerShell 7 and Visual Studio 2022's Roslyn compiler.
 param(
     [string]$Compiler,
+    [switch]$Offline,
     [string]$Cache = (Join-Path ([IO.Path]::GetTempPath()) 'MapWeave-compiler-cache')
 )
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,7 @@ $staging = Join-Path $Cache "$package.$version"
 $archive = "$staging.nupkg"
 [IO.Directory]::CreateDirectory($Cache) | Out-Null
 if (!(Test-Path -LiteralPath $archive)) {
+    if ($Offline) { throw "Offline build needs the cached WebView2 SDK: $archive" }
     Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/$package/$version/$package.$version.nupkg" -OutFile $archive
 }
 if ((Get-FileHash -LiteralPath $archive).Hash -ne '1C0DACAC84B70109B3FD42F90C53A0BA942ABC3A87590D7A4E0CCD86E4A06CF4') {
