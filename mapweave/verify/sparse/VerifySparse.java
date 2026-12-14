@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import static net.minecraft.nbt.Tag.*;
 
@@ -17,9 +18,9 @@ import static net.minecraft.nbt.Tag.*;
  * Metrics count region intersections with the schematic-local 16x16 and 16x16x16 grids.
  */
 public final class VerifySparse {
-    record Box(int x, int y, int z, int X, int Y, int Z) {
+    record Box(int x, int y, int z, int X, int Y, int Z, Block material) {
         boolean intersects(Box b) {
-            return x < b.X && X > b.x && y < b.Y && Y > b.y && z < b.Z && Z > b.z;
+            return material == b.material && x < b.X && X > b.x && y < b.Y && Y > b.y && z < b.Z && Z > b.z;
         }
     }
     record Size(int x, int y, int z) {}
@@ -27,6 +28,7 @@ public final class VerifySparse {
     final LongOpenHashSet chunks = new LongOpenHashSet();
     final Long2ObjectOpenHashMap<List<Box>> sections = new Long2ObjectOpenHashMap<>();
     final Set<String> names = new HashSet<>();
+    Block sliceMaterial;
     int maxX, maxY, maxZ, minX=Integer.MAX_VALUE, minY=Integer.MAX_VALUE, minZ=Integer.MAX_VALUE;
     long volume, bytes, chunkVisits, sectionVisits;
     static void require(boolean ok, String message) { if (!ok) throw new IllegalStateException(message); }
@@ -81,9 +83,7 @@ public final class VerifySparse {
         int bits=Math.max(2,32-Integer.numberOfLeadingZeros(palette.length-1));
         require(((long)n*bits+63)/64 == words.length, "Wrong BlockStates length");
         volume+=n; bytes+=8L*words.length;
-        Box box=new Box(p.x,p.y,p.z,p.x+d.x,p.y+d.y,p.z+d.z);
-        index(box);
-        if (union!=null) union.index(box); // Check overlaps across slices, including air.
+        index(new Box(p.x,p.y,p.z,p.x+d.x,p.y+d.y,p.z+d.z,null));
         long mask=(1L<<bits)-1;
         for (int i=0;i<n;) {
             long bit=(long)i*bits;
@@ -94,6 +94,10 @@ public final class VerifySparse {
             if (offset+bits>64) value|=words[word+1]<<(64-offset);
             BlockState state=palette[(int)(value&mask)];
             if (!state.isAir()) {
+                if (union!=null) {
+                    if (sliceMaterial==null) sliceMaterial=state.getBlock();
+                    require(sliceMaterial==state.getBlock(), "Mixed materials in one slice");
+                }
                 int row=i/d.x;
                 long key=BlockPos.asLong(p.x+i%d.x,p.y+row/d.z,p.z+row%d.z);
                 if (cells.put(key,state)!=null) throw new IllegalStateException("Duplicate block " + BlockPos.of(key));
@@ -102,6 +106,9 @@ public final class VerifySparse {
         }
         if (union!=null && cells.size()==before)
             throw new IllegalStateException("Pure-air region in slice at " + p);
+        // Air in one material file may enclose blocks in a different material file.
+        // Still reject overlapping boxes of the same material and any occupied collision.
+        if (union!=null) union.index(new Box(p.x,p.y,p.z,p.x+d.x,p.y+d.y,p.z+d.z,sliceMaterial));
     }
     void verifySlice(VerifySparse union, Size extent) {
         require(extent.x<=1920 && extent.z<=1080, "Slice exceeds 1920x1080 XZ");

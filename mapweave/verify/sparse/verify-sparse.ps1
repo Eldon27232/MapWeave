@@ -1,5 +1,5 @@
 #requires -Version 7.3
-# PowerShell 7. Candidate may be an anchored file or a directory of one material's slices.
+# PowerShell 7. Candidate may be an anchored file or a directory of material-separated slices.
 # Each directory is checked independently, using all immediate *.litematic files.
 # pwsh -File verify-sparse.ps1 -Original old.litematic -Candidate path/to/slices
 param(
