@@ -1,9 +1,7 @@
 package mwview.client;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.systems.RenderSystem;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import checks.ProbeDevice;
+import static checks.ProbeDevice.await;
 import java.util.Arrays;
 import java.util.Random;
 import mwview.ArtKey;
@@ -46,25 +44,9 @@ public final class AtlasReadback {
     }
 
     private static int[][] read(Atlas atlas) {
-        var device = RenderSystem.getDevice();
-        var cmd = device.createCommandEncoder();
         var texture = atlas.texture.getTexture();
         int[][] levels = new int[TileSampler.LEVELS][];
-        for (int l = 0; l < levels.length; l++) {
-            int count = texture.getWidth(l) * texture.getHeight(l);
-            try (var result = device.createBuffer(() -> "Test atlas level",
-                    GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_MAP_READ, count * 4)) {
-                cmd.copyTextureToBuffer(texture, result, 0, () -> {}, l);
-                try (var fence = cmd.createFence()) {
-                    if (!fence.awaitCompletion(5_000_000_000L)) throw new AssertionError("readback timeout");
-                }
-                try (var mapped = cmd.mapBuffer(result, true, false)) {
-                    var buffer = mapped.data().order(ByteOrder.BIG_ENDIAN);
-                    int[] pixels = levels[l] = new int[count];
-                    for (int i = 0; i < count; i++) pixels[i] = Integer.rotateRight(buffer.getInt(i*4), 8);
-                }
-            }
-        }
+        for (int l = 0; l < levels.length; l++) levels[l] = ProbeDevice.read(texture, l);
         return levels;
     }
 
@@ -118,12 +100,6 @@ public final class AtlasReadback {
         }
     }
 
-    private static void await() {
-        try (var fence = RenderSystem.getDevice().createCommandEncoder().createFence()) {
-            if (!fence.awaitCompletion(5_000_000_000L)) throw new AssertionError("draw timeout");
-        }
-    }
-
     // Matched, interleaved fixed input batches. Includes submission and fence wait.
     private static void measure(int n) {
         int w = 8, h = 4, count = w*h;
@@ -167,5 +143,6 @@ public final class AtlasReadback {
             test.verify();
             if (Boolean.getBoolean("mwtest.timestamps")) measure(n);
         }
+        ColourReadback.check();
     }
 }

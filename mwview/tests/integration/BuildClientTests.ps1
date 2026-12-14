@@ -32,9 +32,17 @@ foreach($path in $loader,$api) {
 $cp=@($target,$testApi,$game,$loader,"$run/deps/*",$LibraryClasspath) -join [IO.Path]::PathSeparator
 $meta=@{schemaVersion=1; id='mwviewcheck'; version='1.0.0'; environment='client'}
 if($Test -eq 'gpu') {
-    # This test reads back Blaze3D textures. 26.3 uses RenderPearl instead.
-    $src=(Get-ChildItem -LiteralPath "$PSScriptRoot/../sampling/gpu" -File -Filter '*.java').FullName
-    & "$PSScriptRoot/../sampling/gpu/PrepareProbe.ps1" -TestResourceRoot $classes
+    $gpu="$PSScriptRoot/../sampling/gpu"
+    $zip=[IO.Compression.ZipFile]::OpenRead($target)
+    try {
+        $reader=[IO.StreamReader]::new($zip.GetEntry('fabric.mod.json').Open())
+        try { $version=($reader.ReadToEnd() | ConvertFrom-Json).depends.minecraft }
+        finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+    if($version -notin '26.1.2','26.3'){throw 'Unsupported MWView GPU test version'}
+    $src=@("$gpu/FootprintTest.java","$gpu/AtlasReadback.java","$gpu/ColourReadback.java","$gpu/$version/ProbeDevice.java")
+    if($version -eq '26.1.2'){ $src+="$gpu/MipTimings.java" }
+    & "$gpu/PrepareProbe.ps1" -TestResourceRoot $classes -ModJar $target -RenderPearl:($version -eq '26.3')
     $entry='checks.FootprintTest'
 } else {
     $src=@("$PSScriptRoot/FrameTest.java","$PSScriptRoot/FrameProbe.java")
@@ -57,6 +65,7 @@ if($Test -eq 'gpu') {
     $meta.mixins=@('checks.mixins.json')
 }
 $meta.entrypoints=@{'fabric-client-gametest'=@($entry)}
+if($Test -eq 'gpu' -and $version -eq '26.3'){ $meta.entrypoints.client=@('checks.ProbeDevice') }
 $meta|ConvertTo-Json -Depth 5|Set-Content "$classes/fabric.mod.json" -Encoding utf8NoBOM
 & javac -proc:none --release 25 -encoding UTF-8 -cp $cp -d $classes @src
 if($LASTEXITCODE){throw 'Client GameTest compilation failed'}
