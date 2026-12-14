@@ -1,0 +1,11 @@
+{
+  "any_linear_mix_conservative_upper_bound": 9859067,
+  "codes": 183,
+  "model": "opaque sRGB8, decode, equal linear-light average, encode and round; no geometry restrictions",
+  "mw4_combinations": 48277230,
+  "mw4_distinct_rgb": 3451998,
+  "mw9_lower_bound": 4826779,
+  "mw9_subset": "2A+2B+2C+2D+E; sorted palette, E index 0 mod 13, plus all solid colors",
+  "mw9_subset_checked": 724158633,
+  "single_rgb": 183
+}

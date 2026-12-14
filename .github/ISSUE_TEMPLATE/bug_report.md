@@ -6,8 +6,8 @@ labels: ""
 assignees: ""
 ---
 
-<!-- Public issue: remove names, server addresses and private paths. Please don't post private artwork, unredacted logs or worlds. -->
-<!-- 这是公开页面。请去掉姓名、服务器地址及私人路径，不要上传无权公开的图片、完整日志或世界存档。 -->
+<!-- Public issue: remove names, server addresses and private paths. Please don't post private artwork, .mwproject files (they embed the original), unredacted logs or worlds. -->
+<!-- 这是公开页面。请去掉姓名、服务器地址及私人路径，不要上传无权公开的图片、含原图的 .mwproject 工程、完整日志或世界存档。 -->
 
 **What went wrong? / 遇到了什么问题？**
 
