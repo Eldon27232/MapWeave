@@ -30,6 +30,8 @@ Thumbs.db
 /.private/
 *-MapWeave*/
 **/detail.bin
+*.mwproject
+.mwproject-*
 **/crash-reports/
 **/saves/
 **/screenshots/

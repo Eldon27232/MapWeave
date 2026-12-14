@@ -22,6 +22,9 @@ pub struct Cell {
 }
 pub type Column = Vec<Cell>;
 
+mod fidelity;
+pub use fidelity::{FidelityReport, fidelity};
+
 const BEAM: usize = 4;
 #[derive(Clone, Copy, Default)]
 struct Node {

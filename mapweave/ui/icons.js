@@ -1,4 +1,17 @@
 const paths = {
+  frame:'M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14M10 14l4-4',
+  proof:'M3 20h18M4 16v-3m4 3V7m4 9V3m4 13V8m4 8v-5',
+  build:'m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4V11m0 10 9-4V7M7.5 5l9 4v4',
+  save:'M4 3h13l4 4v14H3V4a1 1 0 0 1 1-1ZM7 3v6h9V3M7 21v-8h10v8',
+  history:'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
+  side:'M3 4h7v16H3zM14 4h7v16h-7z',
+  stack:'M3 4h18v6H3zm0 10h18v6H3z',
+  move:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3',
+  check:'m4 13 5 5L20 6',
+  undo:'M8 5 3 10l5 5M3 10h11q7 0 7 7v2',
+  redo:'m16 5 5 5-5 5m5-5H10q-7 0-7 7v2',
+  locate:'M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  heat:'M5 15c0-5 5-6 7-13 1 5 4 5 4 9l2-3c1 2 2 5 2 7a7.5 7.5 0 0 1-15 0ZM11 17l2-4 1 4a1.5 1.5 0 0 1-3 0Z',
   layers:'m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5',
   help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 4.7 2.5C12.3 12.3 12 13 12 14M12 17h.01',
   open:'M3 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2M3 19l3.1-8H22l-3 8a1 1 0 0 1-1 .7H4z',
@@ -27,4 +40,6 @@ const paths = {
   x:'M6 6l12 12M6 18 18 6'
 };
 export const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + paths[key] + '"/></svg>';
-for(const node of document.querySelectorAll('[data-icon]')) node.insertAdjacentHTML('afterbegin',icon(node.dataset.icon));
+if (typeof document!=='undefined') {
+    for(const node of document.querySelectorAll('[data-icon]')) node.insertAdjacentHTML('afterbegin',icon(node.dataset.icon));
+}

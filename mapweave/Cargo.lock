@@ -176,13 +176,14 @@ dependencies = [
 
 [[package]]
 name = "mapweave"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "arachne-core",
  "ash",
  "flate2",
  "getrandom",
  "image",
+ "moxcms",
  "png",
  "rayon",
  "serde",

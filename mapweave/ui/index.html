@@ -2,21 +2,25 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>MapWeave Studio 0.7.0</title><link rel="icon" href="logo.svg"><link rel="stylesheet" href="studio.css">
+  <title>MapWeave Studio 0.8.0</title><link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="workbench.css">
 </head>
 <body>
 <header>
   <div class="brand"><img src="logo.svg" width="33" alt="">MapWeave</div>
   <span class="rule"></span>
-  <div class="filename"><span id="name">富士暮色.png</span><span id="example">示例</span></div>
+  <div class="filename"><span id="name">富士暮色.png</span><span id="example">示例</span><span id="unsaved" hidden title="工程有改动，请在关闭前另存">未保存</span></div>
   <div class="push"></div>
   <button class="icon" id="help" title="使用帮助 · F1" aria-label="使用帮助" data-icon="help"></button>
   <button id="open" class="outlined" data-icon="open" title="打开图片 · Ctrl+O">打开图片</button>
+  <button id="openProject" data-icon="folder" title="加载原图、方案与施工记录 · Ctrl+Shift+O">打开工程</button>
+  <button id="saveProject" data-icon="save" title="另存含原图的工程，不含投影 · Ctrl+Shift+S">保存工程</button>
+  <span class="rule"></span>
   <button id="save" class="accent" data-icon="export" title="保存投影或全部结果 · Ctrl+S">导出投影</button>
 </header>
 <main>
 <section id="workspace">
-  <nav>
+  <nav id="previewNav">
     <div id="views">
       <button data-view="original" data-icon="picture">原图</button>
       <button data-view="map" data-icon="pixels">地图像素</button>
@@ -29,7 +33,33 @@
     <span class="rule"></span>
     <button class="icon" id="focus" data-icon="expand" title="专注视图 · F" aria-label="专注视图"></button>
   </nav>
+  <nav id="frameNav" hidden>
+    <h2 data-icon="frame">构图与调色</h2>
+    <span class="rule"></span>
+    <button id="undoFrame" data-icon="undo" class="icon" aria-label="撤销" title="撤销构图改动 · Ctrl+Z"></button>
+    <button id="redoFrame" data-icon="redo" class="icon" aria-label="重做" title="重做 · Ctrl+Y"></button>
+    <span class="push"></span>
+    <label class="row compactLabel"><span>采样</span><select id="frameMode" aria-label="构图采样模式">
+      <option value="1:1">1:1 标准</option><option value="1:4">1:4 超采样</option>
+      <option value="1:9">1:9 超采样</option><option value="both">1:1 + 1:4</option></select></label>
+    <button id="showRaw" data-icon="eye" title="按住空格临时查看调色前">调色前</button>
+    <button id="guides" data-icon="grid" title="在地图边界、三分线和无参考线之间切换">地图线</button>
+  </nav>
+  <nav id="proofNav" hidden>
+    <div class="switch row" id="proofViews">
+      <button data-proof="pair" data-icon="side" title="两幅画面同步平移和缩放">双图对照</button>
+      <button data-proof="heat" data-icon="heat" title="在混色结果上标出超出阈值的区域">色差图</button>
+      <button data-proof="single" data-icon="mix">混色结果</button>
+    </div>
+    <span class="push"></span>
+    <label class="row compactLabel" id="proofReference" title="同步查看本次与上次混色。色差统计始终相对于本次目标图。">
+      <span>参照</span><select id="proofLeft" aria-label="校色参照"></select>
+    </label>
+    <button id="proofSwap" title="上下排列 / 左右排列" data-icon="stack">换向</button>
+    <button id="proofOriginal" data-icon="eye" title="按住空格临时查看目标图">看目标</button>
+  </nav>
   <div id="canvasArea">
+    <div id="previewArea">
     <div id="viewControls">
       <div id="versions" class="mini" hidden><button data-mode="1:1">1:1</button><button data-mode="1:4">1:4</button></div>
       <form id="tileBox" class="mini" hidden>
@@ -67,26 +97,58 @@
       <button class="icon" id="more" data-icon="plus" title="放大"></button>
       <span class="rule"></span><button class="icon" id="fit" data-icon="fit" title="适应窗口 · 0"></button>
     </div>
+    <div id="oldView" class="mini" hidden>这是上次结果 · 重新生成以应用更改</div>
+    </div>
+    <div id="frameArea" hidden>
+      <canvas id="frameCanvas" tabindex="0" aria-label="拖动画面取景，滚轮缩放，方向键移动一个源像素"></canvas>
+      <div class="mini" id="frameLegend"></div>
+      <div id="frameFoot" class="row">
+        <div class="mini" id="frameHint"><i data-icon="move"></i>拖动取景　滚轮缩放　方向键微调</div>
+        <div class="push"></div><span id="frameScale" class="mini"></span>
+      </div>
+    </div>
+    <div id="proofArea" hidden>
+      <canvas id="proofCanvas" tabindex="0" aria-label="色差检查。拖动平移、滚轮缩放，点击锁定采样点"></canvas>
+      <canvas id="proofMarks" aria-hidden="true"></canvas>
+      <div id="proofToolbar" class="mini">
+        <button class="icon" id="proofLess" data-icon="minus" aria-label="缩小"></button>
+        <button id="proofZoom" title="目标实际像素 · 1">100%</button>
+        <button class="icon" id="proofMore" data-icon="plus" aria-label="放大"></button>
+        <span class="rule"></span><button class="icon" id="proofFit" data-icon="fit" title="适应窗口 · 0" aria-label="适应窗口"></button>
+      </div>
+      <div id="proofStatus" role="status" hidden></div>
+    </div>
     <div id="pending" hidden><div class="busyBox"><div class="row"><i class="spinner"></i><strong id="activity">正在生成</strong><span class="push"></span><span id="elapsed"></span></div>
       <div class="meter"><div></div></div><div class="row"><span id="detail"></span><button id="cancel">取消</button></div></div></div>
   </div>
 </section>
 <aside>
-  <div class="asideTop row"><h2 data-icon="tune">生成设置</h2><span class="push"></span><button id="reset" data-icon="reset" title="恢复默认参数">重置</button></div>
-  <div id="options">
+  <div id="stages" class="asideTop" role="group" aria-label="工作区">
+    <button data-stage="frame" data-icon="frame" title="裁切、调整地图墙尺寸和颜色 · R">构图</button>
+    <button data-stage="generate" data-icon="tune" title="选择采样、材料、限高与算法">生成</button>
+    <button data-stage="proof" data-icon="proof" title="逐点对照与色差检查 · D">校色</button>
+    <button data-stage="build" data-icon="build" title="分图施工与备货进度 · B">施工</button>
+  </div>
+  <div id="options" class="panel">
     <div class="block">
-      <label>采样模式</label>
+      <div class="row"><label>采样模式</label><span class="push"></span>
+        <button class="quiet" id="history" data-icon="history" title="查看并恢复最近生成的参数">方案</button>
+        <button class="quiet" id="reset" data-icon="reset" title="恢复默认生成设置，不清除构图和调色">重置</button></div>
       <div id="sampling" class="segment">
-        <button data-value="1:1">1:1 标准</button><button class="active" data-value="1:4">1:4 超采样</button><button data-value="both">两种</button>
+        <button data-value="1:1" title="一个像素对应一个方块">1:1</button>
+        <button class="active" data-value="1:4" title="每像素 2 × 2 格">1:4</button>
+        <button data-value="1:9" title="每像素 3 × 3 格 · CPU">1:9</button>
+        <button data-value="both" title="同时生成 1:1 和 1:4，不包含 1:9">1:1 + 1:4</button>
       </div>
-      <div class="hint row" id="dimensions"></div>
+      <div class="row"><div class="hint row" id="dimensions"></div><span class="push"></span><button class="quiet" id="editFrame" data-icon="frame">改尺寸</button></div>
       <div class="hint" id="tilePlan"></div>
       <div id="qualityRow" class="row control">
-        <label for="quality">1:4 求解方式</label><span class="push"></span>
+        <label for="quality">求解方式</label><span class="push"></span>
         <select id="quality" title="高质量模式会跨像素组搜索并同步检查高度限制，计算时间更长。">
-          <option value="high">高质量 · CDBS</option><option value="fast">快速</option>
+          <option value="fast">快速试排</option><option selected value="high">高质量 · CDBS</option><option value="ultra">超高保真</option>
         </select>
       </div>
+      <div class="hint" id="qualityHint" hidden></div>
       <div class="control">
         <div class="row"><label for="height">高度上限</label><span class="push"></span><div class="number"><input id="height" type="number" min="1" max="384" value="32" title="可输入 1 至 384 层，1 层为平面"><span>层</span></div></div>
         <input type="range" min="1" max="128" value="32" id="heightRange" aria-label="高度上限"><div class="ends"><span>1 层</span><span id="highEnd">128 层</span></div>
@@ -107,7 +169,123 @@
       <button class="row" id="advanced" data-icon="settings">高级设置<span class="push"></span><i data-icon="next"></i></button>
     </div>
   </div>
-  <div class="bottom"><button class="accent" id="run" data-icon="spark">生成地图画</button></div>
+  <div id="framePanel" class="panel" hidden>
+    <div class="block">
+      <div class="row"><label>画幅尺寸</label><span class="push"></span><button id="restoreFrame" class="quiet" data-icon="reset" title="使用原尺寸和完整画幅，保留调色">原始尺寸</button></div>
+      <div id="frameUnit" class="segment">
+        <button data-unit="pixel">按目标像素</button><button data-unit="tile">按地图张数</button>
+      </div>
+      <div class="row fields">
+        <label><span id="fwLabel">宽</span><input id="frameW" type="number" min="1" max="32768" required></label>
+        <span>×</span>
+        <label><span id="fhLabel">高</span><input id="frameH" type="number" min="1" max="32768" required></label>
+      </div>
+      <div id="wallPresets" class="row">
+        <button data-wall="1,1">单张</button><button data-wall="6,4">6 × 4</button>
+        <button data-wall="16,9">16 × 9</button><button data-wall="40,23">40 × 23</button>
+      </div>
+      <div id="wallInfo" class="hint"></div>
+      <div id="frameError" role="status" class="formError"></div>
+    </div>
+    <div class="block">
+      <div class="row"><label>取景</label><span class="push"></span>
+        <button id="centerFrame" data-icon="locate" class="quiet">居中</button></div>
+      <div id="frameFit" class="segment">
+        <button data-fit="cover" title="等比裁去边缘，不留白">填满画幅</button>
+        <button data-fit="contain" title="等比保留全图，留白以透明输入，生成时合成白底">完整留白</button>
+      </div>
+      <div class="row fields">
+        <label>左 X<input id="frameX" type="number" step="any" required></label>
+        <label>上 Y<input id="frameY" type="number" step="any" required></label>
+      </div>
+      <div class="row fields">
+        <label>宽 W<input id="cropW" type="number" min="1" step="any" required></label>
+        <label>高 H<input id="cropH" type="number" min="1" step="any" required></label>
+      </div>
+      <small id="frameSource">单位：源像素 · 宽高比锁定</small>
+      <label class="row" id="filterRow">重采样<span class="push"></span>
+        <select id="frameFilter"><option value="lanczos3">插画 · Lanczos3</option><option value="nearest">像素画 · 最近邻</option></select></label>
+    </div>
+    <div class="block">
+      <div class="row"><label>输入调色</label><span class="push"></span><button id="resetTone" class="quiet" data-icon="reset">还原</button></div>
+      <div class="toneControl"><label for="exposure">曝光</label><input id="exposure" type="range" min="-2" max="2" step=".05" value="0"><output for="exposure" id="evLabel"></output></div>
+      <div class="toneControl"><label for="contrast">对比度</label><input id="contrast" type="range" min="50" max="150" value="100"><output for="contrast" id="contrastLabel"></output></div>
+      <div class="toneControl"><label for="saturation">饱和度</label><input id="saturation" type="range" min="0" max="200" value="100"><output for="saturation" id="saturationLabel"></output></div>
+      <small>此处为快速预览。生成时从原文件线性重采样，调色后得到校色目标图。</small>
+    </div>
+  </div>
+  <div id="proofPanel" class="panel" hidden>
+    <div class="block">
+      <div class="row"><label>色差分布</label><span class="push"></span>
+        <span id="proofMode" class="tag"></span><span class="hint" title="OKLab 欧氏距离乘以 100，数值越低越接近目标">ΔE OK × 100</span></div>
+      <div id="proofValues">
+        <div>平均值<strong id="errorMean">—</strong></div>
+        <div title="95% 像素的色差不大于该值">P95<strong id="errorP95">—</strong></div>
+        <div><span id="pctName">阈值以上</span><strong id="errorPct">—</strong></div>
+      </div>
+      <canvas id="histogram" title="点击设置阈值，纵轴采用对数刻度" aria-label="全部目标像素的近似色差直方图"></canvas>
+      <div class="ends"><span>0</span><span>3.2</span><span>6.4</span><span>9.6</span><span>12.75+</span></div>
+      <div class="row proofThresholdRow"><label for="threshold">热图阈值</label><span class="push"></span>
+        <button id="toggleHeat" class="quiet" data-icon="heat">显示热图</button>
+        <output id="thresholdLabel" for="threshold">2.00</output></div>
+      <input id="threshold" type="range" min="0" max="12.7" step=".05" value="2">
+      <div id="heatScale" class="row"><span></span><i></i><span></span></div>
+      <div class="toneControl" id="alphaRow"><label for="heatAlpha">不透明度</label><input id="heatAlpha" type="range" min="5" max="100" value="90"><output id="alphaLabel" for="heatAlpha">90%</output></div>
+      <label class="row toggle" id="gamutRow" title="仅高亮既超出线性混色范围、色差又达到阈值的目标像素">
+        仅标出色域外<span class="push"></span><span id="gamutTotal" class="hint"></span><input id="onlyOutside" type="checkbox">
+      </label>
+      <button id="worst" class="row" data-icon="locate">定位最大色差<span class="push"></span><span id="worstValue"></span><i data-icon="next"></i></button>
+      <details class="explain"><summary>计算口径与更多指标</summary>
+        <div id="proofExtra"></div>
+        <div>逐组线性混色与求解目标比较，含白底合成像素。热图与比例按 0.05 分档，最高档合并 ≥ 12.725；直方图纵轴为对数。阈值不是还原率。</div>
+        <div>色域指可用颜色在线性 RGB 下连续混合的凸包。域外仍可能因 8 位取整而同码；域内受方块数、地形和邻接限制，也未必能完全匹配。筛选只影响热图及命中比例，其他统计按全图计算。</div>
+      </details>
+    </div>
+    <div class="block">
+      <div class="row"><label>像素取样</label><span class="push"></span><span class="hint" id="probeHint">单击锁定</span></div>
+      <div class="row" id="colorPair">
+        <div><b></b><span>目标图<strong>—</strong></span></div>
+        <div><b></b><span>混色结果<strong>—</strong></span></div>
+      </div>
+      <div id="samplePoint" class="row"><span></span><span class="push"></span><span></span></div>
+      <div id="sampleDelta" class="hint"></div>
+      <div id="gamutNote"></div>
+      <div id="recipe" class="row" hidden>
+        <div id="recipeGrid" role="group" aria-label="选择要定位的方块，北向上"></div>
+        <div><div id="sampleBlock"></div><div id="sampleCoords" class="hint"></div></div>
+      </div>
+      <div class="row" id="probeActions">
+        <button class="outlined" id="toMap" data-icon="grid">对应方块</button>
+        <button class="outlined" id="to3d" data-icon="cube">三维定位</button>
+      </div>
+    </div>
+  </div>
+  <div id="buildPanel" class="panel" hidden>
+    <div class="block">
+      <div class="row"><label>地图墙进度</label><span class="push"></span><strong id="buildCount"></strong></div>
+      <div class="meter"><div id="buildMeter"></div></div>
+      <div id="buildDeck"><canvas id="buildGrid" aria-label="施工图索引，点击切换当前地图"></canvas></div>
+      <div class="row hint" id="buildKey"><b></b>未完成<b></b>已完成<span class="push"></span><span id="buildSize"></span></div>
+      <label class="row toggle">在画布标出已完成<span class="push"></span><input id="showBuilt" type="checkbox" checked></label>
+    </div>
+    <div class="block">
+      <div class="row"><label id="buildTile">地图 1-1</label><span class="push"></span><button id="buildLocate" class="quiet" data-icon="locate">居中查看</button></div>
+      <div id="buildFacts"></div>
+      <div class="row" id="buildSteps">
+        <button id="markBuilt" data-icon="check">标记完成</button>
+        <button id="nextUnbuilt" class="outlined">下一张未完成</button>
+      </div>
+      <small id="buildNotice"></small>
+    </div>
+    <div class="block">
+      <div class="row"><label>材料缺口</label><span class="push"></span><span id="buildMissing" class="hint"></span></div>
+      <div id="buildNeeds"></div>
+      <small>点击材料录入已备数量。进度和库存随工程保存，不会修改投影。</small>
+    </div>
+  </div>
+  <div id="runArea" class="bottom"><button class="accent" id="run" data-icon="spark">生成地图画</button></div>
+  <div id="proofBottom" class="bottom" hidden><button id="backToSettings" class="outlined" data-icon="tune">调整生成设置</button></div>
+  <div id="buildBottom" class="bottom" hidden><button id="openStock" class="accent" data-icon="blocks">材料与备货</button></div>
 </aside>
 </main>
 <footer>
@@ -117,6 +295,18 @@
   <span class="push"></span>
   <div data-icon="chip" id="engine"></div><span class="rule"></span><div>Java 26.1.2</div>
 </footer>
+<dialog id="historyDlg">
+ <div class="dialogHead"><h2 data-icon="history">生成方案</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <div class="dialogContent">
+  <p>保留这张原图最近五次生成的设置与构图。恢复参数不会覆盖当前投影，重新生成后生效。</p>
+  <div id="historyList"></div>
+ </div>
+</dialog>
+<dialog id="leaveDlg">
+ <div class="dialogHead"><h2 data-icon="save">工程尚未保存</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <div class="dialogContent">打开其他文件会丢失未保存的改动。工程包含原图、参数、备货与施工进度，投影需另行导出。</div>
+ <div class="dialogEnd"><button id="discard">不保存，继续</button><button class="close">取消</button><button class="accent" id="saveAndLeave">保存工程</button></div>
+</dialog>
 <dialog id="listDlg" class="wide">
  <div class="dialogHead"><h2 data-icon="blocks">方块材料</h2><span class="push"></span>
   <button class="outlined" id="importMaterials" data-icon="open" title="从 JSON 读取勾选、单价和成本权重，应用后生效">导入配置</button>
@@ -159,25 +349,45 @@
  <details id="audit"><summary>生成信息与校验</summary><div></div></details>
  <div class="row searchRow">
   <input type="search" id="stockSearch" placeholder="筛选材料或方块 ID" aria-label="筛选备货材料">
+  <label class="row" id="missingLabel"><input type="checkbox" id="onlyMissing">仅看缺货</label>
   <label class="row">额外备货 <input type="number" id="reserve" min="0" max="100" step="0.1" value="0" required> %</label>
  </div>
- <div class="itemHead stockRow"><span>方块材料</span><span>实际用量</span><span>加备后</span><span>向上取整</span><span>折合大箱</span></div>
+ <div class="itemHead stockRow"><span>方块材料</span><span>实际用量</span><span>加备后</span><span>已备（个）</span><span>尚缺</span><span>还需盒数</span><span>折合大箱</span></div>
  <div id="counts"></div>
  <textarea readonly id="manualStockCopy" aria-label="可手动复制的备货表" rows="2" hidden></textarea>
- <div id="stockNote">每种材料单独装盒，每盒 27 组 × 64 个；每箱盒为装满 54 盒的大箱子。加备仅用于估算，不修改投影。</div>
+ <div id="stockNote">每种材料按缺口向上取整，27 组 × 64 个 = 1 盒，54 盒 = 1 箱盒。已备可直接填个数，点右侧方块按箱盒、盒、组录入，随工程保存。额外备货不修改投影。</div>
  <div class="dialogEnd"><span id="stockMessage" role="status"></span><span class="push"></span><button class="outlined" id="copyStock">复制备货表</button><button class="accent" id="statsExport">导出投影</button></div>
+</dialog>
+<dialog id="packDlg">
+ <div class="dialogHead"><h2 id="packTitle">按容器录入</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
+ <form id="packForm">
+  <div class="dialogContent">
+   <div id="packFields">
+    <label>整箱盒<input id="packChests" type="number" min="0" step="1" placeholder="0"></label>
+    <label>整盒<input id="packBoxes" type="number" min="0" step="1" placeholder="0"></label>
+    <label>整组<input id="packStacks" type="number" min="0" step="1" placeholder="0"></label>
+    <label>零散个数<input id="packItems" type="number" min="0" step="1" placeholder="0"></label>
+   </div>
+   <p>1 箱盒 = 54 盒，1 盒 = 27 组，1 组 = 64 个。填入已经备好的总量，确认后替换该项库存。</p>
+   <div id="packSummary" aria-live="polite"></div>
+  </div>
+  <div class="dialogEnd"><button type="button" id="packClear">清零</button><span class="push"></span><button type="button" class="close">取消</button><button type="submit" class="accent" id="packApply">更新库存</button></div>
+ </form>
 </dialog>
 <dialog id="helpDlg">
  <div class="dialogHead"><h2 data-icon="help">使用帮助</h2><button class="icon close" data-icon="x" aria-label="关闭"></button></div>
  <div class="dialogContent helpText">
-  <h3>01　打开图片</h3><p>点击「打开图片」或拖入 PNG、JPEG、BMP、WebP。1:4 将每个原图像素分成 2 × 2 格，64 × 64 原图对应一张 0 级地图。末张地图不会自动补齐。</p>
-  <h3>02　生成并检查</h3><p>1:4 可用快速模式试排，高质量模式会用 CDBS 跨像素组搜索并检查高度。高度上限大于一层时，程序可沿南北方向调整明暗。「地图像素」展示实际色码，「空间混色」按线性光合成。点击眼睛菜单切换观看距离。「三维结构」按实际高度显示方块，支持截层查看。</p>
-  <h3>03　分格与备货</h3><p>打开「分格」，输入从 1 开始的行列号定位地图。移动鼠标查看相对投影坐标，左击锁定或解锁，右击居中锁定。切到三维可查看放大区域；大图概览按提示的步长采样，放大后自动载入逐格结构。点底栏方块数计算额外备货和装盒量。</p>
-  <h3>04　导出并建造</h3><p>预览结果在临时目录中，换图、重新生成或关闭前请导出。使用主世界 0 级地图。投影原点 X = 128m − 64、Z = 128n − 65，m 和 n 为整数。选无雪空地，不要旋转或镜像。含水橡树树叶要逐格注水，水色可在材料设置里关闭。</p>
-  <p>Ctrl + O 打开　 Ctrl + Enter 生成　 Ctrl + S 导出<br>F 专注视图　 C 对比　 G 分格　 [ / ] 上一张、下一张<br>0 复位　 1 实际像素　 滚轮缩放　 拖动平移</p>
+  <h3>01　构图</h3><p>拖入 PNG、JPEG、BMP、WebP，或打开 .mwproject 工程。直接生成保留原尺寸。进入「构图」按目标像素或地图墙列数、行数取景。拖动平移，滚轮缩放，方向键微调。留白会以透明像素送入引擎，白底合成后仍生成方块。</p>
+  <h3>02　生成</h3><p>1:1、1:4、1:9 每个目标像素对应 1、4、9 格。1:9 按地图张数取整时，右侧或底部可能少 1–2 格。快速模式可先试排；超高保真和 1:9 使用 CPU。高度大于一层时程序可沿南北方向调整明暗。点击「方案」恢复最近生成的参数。</p>
+  <h3>03　校色</h3><p>「地图像素」显示游戏色码，「空间混色」按线性光合成，可切换观看距离。「校色」同步显示目标和混色结果，点击锁定像素，按空格暂看目标图。色差越低越接近目标，热图按阈值标出偏差，可直接跳到对应方块。</p>
+  <p>锁定取样后，点色块选择组成混色的具体方块。启用「仅标出色域外」可检查哪些颜色超出当前材料的连续混色范围。把热图阈值降至 0 可查看全部域外像素。</p>
+  <h3>04　施工</h3><p>分格行列从 1 开始，投影坐标从 0 开始。左击锁定，右击居中锁定；切到三维查看该区域，放大后自动载入逐格结构。施工页标记已完成的地图，点「材料与备货」录入库存。使用主世界 0 级地图。投影原点 X = 128m − 64、Z = 128n − 65，m 和 n 为整数。选无雪空地，不旋转或镜像。含水树叶要逐格注水。</p>
+  <h3>05　保存与导出</h3><p>工程含原图、设置、方案与施工记录，不含生成结果。重开后需重新生成。临时结果在换图、重新生成或关闭前请另行导出。</p>
+  <p><strong>分享前请留意隐私：</strong>.mwproject 内嵌完整原文件，包括裁切掉的画面，以及可能记录拍摄地点、时间和设备的 EXIF 信息。只分享施工成果时，建议单独导出投影与模板。</p>
+  <p>Ctrl + O 打开图片　Ctrl + Shift + O 打开工程<br>Ctrl + Enter 生成　Ctrl + S 导出　Ctrl + Shift + S 保存工程<br>R 构图　D 校色　B 施工　Esc 返回生成<br>F 专注视图　 C 对比　 G 分格　 [ / ] 上一张、下一张<br>0 复位　 1 实际像素　 滚轮缩放　 拖动平移</p>
  </div>
 </dialog>
-<div id="dropMask" hidden><div data-icon="open">松开以打开图片</div></div>
+<div id="dropMask" hidden><div data-icon="open">松开以打开图片或工程</div></div>
 <div id="toast" hidden><span></span><button id="reveal" hidden>打开文件夹</button><button class="icon" data-icon="x" id="dismiss" aria-label="关闭通知"></button></div>
 <script type="module" src="studio.js"></script>
 </body>

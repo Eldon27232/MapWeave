@@ -36,5 +36,5 @@ foreach ($part in 'Core', 'WinForms') {
     $refs += "/r:$root/$file"
 }
 if (Test-Path "$PSScriptRoot/MapWeave.ico") { $refs += "/win32icon:$PSScriptRoot/MapWeave.ico" }
-& $Compiler /nologo /utf8output /codepage:65001 /langversion:latest /optimize+ /target:winexe /platform:x64 /out:"$root/MapWeave-Studio.exe" @refs "$PSScriptRoot/Studio.cs"
+& $Compiler /nologo /utf8output /codepage:65001 /langversion:latest /optimize+ /target:winexe /platform:x64 /out:"$root/MapWeave-Studio.exe" @refs "$PSScriptRoot/Studio.cs" "$PSScriptRoot/Project.cs"
 if ($LASTEXITCODE -ne 0) { throw 'MapWeave Studio compilation failed' }

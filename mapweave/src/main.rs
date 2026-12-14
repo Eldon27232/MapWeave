@@ -3,6 +3,7 @@ mod blue;
 mod cdbs;
 mod compact;
 mod export;
+mod framing;
 mod gpu;
 mod highlights;
 mod mixing;
@@ -13,7 +14,6 @@ mod reach;
 mod solve;
 mod template;
 
-use arachne_core::color::{linear_to_srgb, srgb_to_linear};
 use image::{Rgb, RgbImage};
 use palette::{Paint, depth};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,10 @@ struct Config {
     split: bool,
     distances: Vec<f32>,
     threads: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame: Option<framing::Frame>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<framing::Tone>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -61,14 +65,20 @@ impl Default for Config {
             split: false,
             distances: vec![1., 4., 10.],
             threads: 0,
+            frame: None,
+            tone: None,
         }
     }
 }
 const HELP: &str = r#"MapWeave   |   Java 26.1.2   |   GPL-3.0-only
-mapweave IMAGE [--out DIR] [--mode 1:4|1:1|both] [--split]
+mapweave IMAGE [--out DIR] [--mode 1:4|1:1|1:9|both] [--split]
 mapweave --demo [--size 64x64] [--out DIR]
   --config FILE          JSON 参数，命令行优先
-  --quality fast|high    1:4 蓝噪声快速模式或高质量 CDBS（默认）
+  --quality fast|high|ultra   1:4 快速 / 高质量（默认）/ 高保真，1:9 高质量 / 高保真
+  --frame WxH            求解前重采样至指定像素，未指定 --crop 时使用完整画面
+  --crop X,Y,W,H         配合 --frame，输入图像素坐标，可用小数，画外透明留白
+  --filter lanczos3|nearest   配合 --frame，线性光 Lanczos3（默认）/ 最近邻
+  --exposure EV  --contrast C  --saturation S    曝光、对比度和饱和度
   --ablate N             复现 0.5 初排，CDBS 平滑惩罚保留 N%（0..100）
   --baseline04           搭配 --ablate，使用 0.4 初排和候选限制
   --backend auto|cpu|vulkan    1:4 近邻预计算后端
@@ -94,19 +104,31 @@ fn number<T: std::str::FromStr>(s: &str) -> Result<T, String> {
     s.parse().map_err(|_| format!("参数格式错误 {s}"))
 }
 fn clean(c: &mut Config) -> Result<(), String> {
-    if c.ablate
-        .is_some_and(|v| v > 100 || c.quality != "high" || c.mode == "1:1")
-        || (c.baseline04 && c.ablate.is_none())
+    if c.ablate.is_some_and(|v| {
+        v > 100 || c.quality != "high" || !matches!(c.mode.as_str(), "1:4" | "both")
+    }) || (c.baseline04 && c.ablate.is_none())
     {
         return Err("消融要求 1:4 高质量模式及 --ablate 0..100".into());
     }
-    if !matches!(c.quality.as_str(), "fast" | "high") {
-        return Err("quality 仅支持 fast 或 high".into());
+    if !matches!(c.quality.as_str(), "fast" | "high" | "ultra") {
+        return Err("quality 仅支持 fast、high 或 ultra".into());
     }
-    if !["1:1", "1:4", "both"].contains(&c.mode.as_str())
+    if !["1:1", "1:4", "1:9", "both"].contains(&c.mode.as_str())
         || !["cpu", "auto", "vulkan"].contains(&c.backend.as_str())
     {
         return Err("请检查 mode、backend".into());
+    }
+    if c.mode == "1:9" && c.quality == "fast" {
+        return Err("1:9 请选 high 或 ultra。".into());
+    }
+    if (c.mode == "1:9" || (c.quality == "ultra" && c.mode != "1:1")) && c.backend == "vulkan" {
+        return Err("1:9 和高保真使用 CPU 求解，请选 auto 或 cpu。".into());
+    }
+    if let Some(frame) = &c.frame {
+        frame.validate()?;
+    }
+    if let Some(tone) = &c.tone {
+        tone.validate()?;
     }
     if !(1..=384).contains(&c.height)
         || !(0.0..=1.0).contains(&c.accuracy)
@@ -154,31 +176,6 @@ fn fixture(w: u32, h: u32) -> RgbImage {
             .map(|d| ((m + k * 0.46 * (a + d).cos()).clamp(0., 1.) * 255.).round() as u8))
     })
 }
-fn load(path: &Path) -> Result<(RgbImage, Artwork), String> {
-    let src = image::open(path).map_err(|e| format!("无法读取 {}  {e}", path.display()))?;
-    let name = path
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let mut art = Artwork::new(name, (src.width(), src.height()))?;
-    if !src.color().has_alpha() {
-        return Ok((src.into_rgb8(), art));
-    }
-    art.capture_alpha(&src);
-    let rgba = src.into_rgba8();
-    let img = RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
-        let [r, g, b, a] = rgba.get_pixel(x, y).0;
-        if a == 255 {
-            return Rgb([r, g, b]);
-        }
-        let alpha = a as f32 / 255.;
-        Rgb(linear_to_srgb(
-            srgb_to_linear([r, g, b]).map(|v| v * alpha + 1. - alpha),
-        ))
-    });
-    Ok((img, art))
-}
 fn generate(
     p: &Paint,
     c: &Config,
@@ -188,7 +185,7 @@ fn generate(
     out: &Path,
     studio: bool,
 ) -> Result<(), String> {
-    let mode = if scale == 2 { "1:4" } else { "1:1" };
+    let mode = format!("1:{}", scale * scale);
     let stage = |name: &str| {
         if studio {
             eprintln!("studio {mode} {name}");
@@ -197,7 +194,8 @@ fn generate(
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let start = Instant::now();
     stage("palette");
-    let table = if scale == 2 {
+    let fidelity_mode = scale == 3 || (scale == 2 && c.quality == "ultra");
+    let table = if scale == 2 && !fidelity_mode {
         let mut index = mixing::Table::build(p, &c.backend)?;
         if c.quality == "high" && !c.baseline04 {
             index.highlights = highlights::plans(p, img);
@@ -210,7 +208,12 @@ fn generate(
     let backend = table.as_ref().map_or("cpu", |v| v.backend);
     eprintln!("{mode} | {backend} | palette {:.3}s", lut_time);
     stage("solve");
-    let mut cols = solve::solve(p, img, table.as_ref());
+    let (mut cols, fidelity): (Vec<_>, Option<solve::FidelityReport>) = if fidelity_mode {
+        let (v, report) = solve::fidelity(p, img, scale, c.quality == "ultra")?;
+        (v, Some(report))
+    } else {
+        (solve::solve(p, img, table.as_ref()), None)
+    };
     let solve_time = start.elapsed().as_secs_f64() - lut_time;
     eprintln!("layout {:.3}s", solve_time);
     let refining = Instant::now();
@@ -274,6 +277,7 @@ fn generate(
         preview::structure(out, &cols).map_err(|e| e.to_string())?;
     }
     drop(cols);
+    check.write_error(out)?;
     preview::write(out, img, &check.indices, p, &check.mixed, &c.distances)?;
     let preview_time = previewing.elapsed().as_secs_f64();
     let elapsed = start.elapsed().as_secs_f64();
@@ -285,7 +289,8 @@ fn generate(
         "manifests":{"tiles":"tiles.csv","supplies":"supplies.csv","slices":c.split.then_some("slices.csv")},
         "available_colors":p.codes.len(),"waterlogged_leaves":check.water,
         "mean_oklab_distance_x100":check.delta,"replayed_pixels":w*(len-1),"tone_mismatches":0,
-        "quality":if scale==2{c.quality.as_str()}else{"standard"},"cdbs":stats,
+        "quality":if scale>1{c.quality.as_str()}else{"standard"},"cdbs":stats,"fidelity":fidelity,
+        "color_error":check.error, "input": art.input,
         "highlight_colors":highlight_colors,
         "seconds":{"palette":lut_time,"solve":solve_time,"refine":refine_time,"audit":audit_time,"export":export_time,"preview":preview_time,"total":elapsed},
         "settings":c
@@ -326,6 +331,7 @@ fn run() -> Result<(), String> {
     let mut demo = false;
     let mut studio = false;
     let mut size = None;
+    let mut framing_args = framing::Args::default();
     let mut words = args.iter();
     while let Some(flag) = words.next() {
         let mut val = || words.next().ok_or_else(|| format!("{flag} 缺少值"));
@@ -337,6 +343,12 @@ fn run() -> Result<(), String> {
             "--demo" => demo = true,
             "--studio" => studio = true,
             "--size" => size = Some(val()?.to_string()),
+            "--frame" => framing_args.set_size(val()?)?,
+            "--crop" => framing_args.set_crop(val()?)?,
+            "--filter" => framing_args.filter = Some(val()?.parse()?),
+            "--exposure" => cfg.tone.get_or_insert_default().exposure = number(val()?)?,
+            "--contrast" => cfg.tone.get_or_insert_default().contrast = number(val()?)?,
+            "--saturation" => cfg.tone.get_or_insert_default().saturation = number(val()?)?,
             "--split" => cfg.split = true,
             "--mode" => cfg.mode = val()?.to_string(),
             "--quality" => cfg.quality = val()?.to_string(),
@@ -401,8 +413,14 @@ fn run() -> Result<(), String> {
     {
         return Err(format!("输出目录非空 {}", out.display()));
     }
-    let (img, art) = if let Some(path) = input {
-        load(&path)?
+    let (source, name, info) = if let Some(path) = input {
+        let (raw, info) = framing::decode(&path)?;
+        let name = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        (raw, name, info)
     } else {
         let (w, h) = size
             .as_deref()
@@ -413,12 +431,19 @@ fn run() -> Result<(), String> {
         if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 100_000_000 {
             return Err("示例尺寸无效".into());
         }
-        (fixture(w, h), Artwork::new("MapWeave Demo".into(), (w, h))?)
+        (
+            fixture(w, h).into(),
+            "MapWeave Demo".into(),
+            framing::SourceInfo::srgb(w, h),
+        )
     };
+    framing_args.merge(&mut cfg.frame, source.width(), source.height())?;
+    let (img, mut art) = framing::prepare(source, name, cfg.frame.as_ref(), cfg.tone.as_ref())?;
+    art.input = info;
     if img.width() == 0
         || img.height() == 0
-        || img.width() > i32::MAX as u32 / 2
-        || img.height() > i32::MAX as u32 / 2
+        || img.width() > i32::MAX as u32 / 3
+        || img.height() > i32::MAX as u32 / 3
     {
         return Err("不支持的图像尺寸".to_owned());
     }
@@ -439,7 +464,11 @@ fn run() -> Result<(), String> {
             &cfg,
             &img,
             &art,
-            if cfg.mode == "1:4" { 2 } else { 1 },
+            match cfg.mode.as_str() {
+                "1:9" => 3,
+                "1:4" => 2,
+                _ => 1,
+            },
             &out,
             studio,
         )

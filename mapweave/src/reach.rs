@@ -33,7 +33,7 @@ impl Range {
     // In reverse a rise becomes a fall. A wet pixel constrains only its
     // own height, so it releases the preceding pixel's height entirely.
     #[inline]
-    fn back(self, code: u8, max: u16) -> Option<Self> {
+    pub(crate) fn back(self, code: u8, max: u16) -> Option<Self> {
         if wet(code) {
             return (depth(code).checked_sub(1)? <= self.hi).then_some(Self { lo: 0, hi: max });
         }

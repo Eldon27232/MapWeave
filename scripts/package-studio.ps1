@@ -47,6 +47,10 @@ try {
     if($LASTEXITCODE){throw 'Engine build failed.'}
     & cargo test @common
     if($LASTEXITCODE){throw 'Engine checks failed.'}
+    & cargo test @common --example gamut
+    if($LASTEXITCODE){throw 'Colour enumeration checks failed.'}
+    & "$tree/desktop/tests/run.ps1" -Compiler $Compiler
+    if($LASTEXITCODE){throw 'Portable project tests failed.'}
     $measure=@('--release','--locked','--manifest-path',"$tree/verify/metrics/Cargo.toml")
     if($Offline){$measure+='--offline'}
     & cargo test @measure
@@ -71,6 +75,14 @@ try {
         foreach($f in 'full.litematic','full.mwtemplate','tiles.csv','materials.csv','supplies.csv','slices.csv'){
             if(!(Test-Path -LiteralPath "$work/replay/$mode/$f" -PathType Leaf)){throw "Missing $f"}
         }
+    }
+    & "$tree/mapweave.exe" "$tree/ui/demo/original.png" --frame 65x67 --crop 8.5,4,248,242 --filter lanczos3 --exposure -0.1 --mode 1:9 --quality ultra --backend cpu --height 32 --distances none --out "$work/nine"
+    if($LASTEXITCODE){throw 'Nine-cell smoke test failed.'}
+    $nine=Get-Content -Raw -LiteralPath "$work/nine/report.json"|ConvertFrom-Json
+    if($nine.template.spec -ne 'MW9' -or ($nine.map_pixels -join 'x') -ne '195x201' -or
+        $nine.replayed_pixels -ne (195*201) -or $nine.tone_mismatches -ne 0 -or
+        $nine.color_error.p95 -lt $nine.color_error.p50 -or !(Test-Path -LiteralPath "$work/nine/error.png")){
+        throw 'Invalid nine-cell projection or colour diagnostics.'
     }
     Set-Content -Encoding utf8NoBOM -LiteralPath "$tree/BUILD.txt" -Value @("MapWeave Studio $version","Commit: $commit","$hostLine",(rustc --version))
     [IO.Compression.ZipFile]::CreateFromDirectory($tree,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)

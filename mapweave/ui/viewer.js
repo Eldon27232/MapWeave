@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createRelief} from './relief.js';
 import {Columns, SIDE} from './columns.js';
+import {factor} from './model.js';
 
 const $ = id => document.getElementById(id);
 const surface = $('surface'), sheet = $('sheet'), area = $('canvasArea');
@@ -70,7 +71,7 @@ function startCanvas(canvas, {vw, vh, dpr}) {
     return ctx;
 }
 
-export function setupViewer(palette, notify, preferences, savePreferences) {
+export function setupViewer(palette, notify, preferences, savePreferences, onTile) {
     let input, result, variants, columns, tiles, view = 'original';
     let w, h, vw, vh, cx, cz, scale, fit, fitMode = true;
     let compare = false, split = .5, grid = false, scene, drag;
@@ -78,13 +79,16 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
     let hoverFrame = 0, pointer;
     let pinned = false, point, pointTimer, selected, miniSource = '';
     let currentBox, leftEdge, rightEdge, boundary;
+    let built, savedGrid, prior=[];
+    const rgb=Object.fromEntries(Object.entries(palette).map(([id,color])=>
+        [id,color.slice(1).match(/../g).map(pair=>parseInt(pair,16))]));
     const is3d = () => view === 'relief';
     const paired = () => compare && !is3d() && view !== 'original';
     const zoomLabel = n => $('zoom').textContent = n + '%';
 
     function remember() {
         if (!result) return;
-        Object.assign(preferences, {view, grid, compare});
+        Object.assign(preferences, {view, grid:savedGrid??grid, compare});
         savePreferences();
     }
     function message(text = '') {
@@ -134,7 +138,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
         cx = w/2; cz = h/2;
         fitMode = true;
         split = .5;
-        selected = null;
+        if (savedGrid===undefined) selected = null;
         clearPoint();
         resize();
     }
@@ -229,6 +233,13 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
         ctx.beginPath();
         ctx.rect(b.x,b.y,b.w,b.h);
         ctx.clip();
+        if (built?.size) {
+            const cols=result.report.map_tiles[0],size=SIDE*scale;
+            ctx.fillStyle='#39da9a65';
+            for(let j=startY;j<endY;j++) for(let i=startX;i<endX;i++) {
+                if (built.has(j*cols+i)) ctx.fillRect(b.x+i*size,b.y+j*size,size,size);
+            }
+        }
         const stroke = (x,y,r,d,step) => {
             for(let i=x;i<=r;i+=step) {
                 const a = Math.floor(b.x+i*scale)+.5;
@@ -356,6 +367,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
         $('tileCol').value = t.col;
         $('prevTile').disabled = t.row===1 && t.col===1;
         $('nextTile').disabled = t.row===+$('tileRow').max && t.col===+$('tileCol').max;
+        if (selected && result) onTile((t.row-1)*result.report.map_tiles[0]+t.col-1);
     }
     function jump(delta=0) {
         if (!result || !grid || is3d() || !$('tileBox').reportValidity()) return;
@@ -380,7 +392,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
     function referenceOptions() {
         const select = $('reference');
         const previous = select.value;
-        select.replaceChildren(new Option('原图', 'original'));
+        select.replaceChildren(new Option(result.report.settings.frame || result.report.settings.tone?'目标图':'原图', 'original'));
         for (const data of variants) {
             const {mode, settings} = data.report;
             const add = (file, text) => {
@@ -391,6 +403,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
             if (mode !== '1:1') add('mixed','线性混色');
             settings.distances.forEach((d,i) => add('distance-'+(i+1),'距地图 '+d+' 格'));
         }
+        for (const [i,ref] of prior.entries()) select.add(new Option(ref.label,'previous/'+i));
         select.value = previous;
         if (select.selectedIndex < 0) select.selectedIndex = 0;
         $('beforeLabel').textContent = select.selectedOptions[0].text;
@@ -398,6 +411,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
             (view==='map' ? '地图像素' : distance.selectedOptions[0].text);
         if (select.value === 'original') return result.url+'original.png';
         const [mode, file] = select.value.split('/');
+        if (mode==='previous') return prior[+file].url+'mixed.png';
         return variants.find(v => v.report.mode === mode).url+file+'.png';
     }
     function controls() {
@@ -407,7 +421,8 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
             b.classList.toggle('active', b.dataset.view === view);
             b.setAttribute('aria-pressed', b.dataset.view === view);
         });
-        $('grid').disabled = $('compare').disabled = relief || !result;
+        $('compare').disabled = relief || !result;
+        $('grid').disabled = relief || !result || savedGrid!==undefined;
         $('distanceBox').hidden = view !== 'mixed';
         $('referenceBox').hidden = !paired();
         $('topView').hidden = $('layerBox').hidden = $('space').hidden = $('instructions').hidden = !relief;
@@ -537,7 +552,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
         controls();
         message(text);
     }
-    function load(source,data,keepView=false,results=[]) {
+    function load(source,data,keepView=false,results=[],last=[]) {
         const oldW = w, oldH = h;
         columns?.close();
         if (result && result !== data) {
@@ -551,10 +566,14 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
             if (loaded !== columns) return;
             tiles = items;
             if (point) probeSummary(point.t);
+            if (selected && result) onTile((selected.row-1)*result.report.map_tiles[0]+selected.col-1);
         }).catch(() => {}); // metadata is optional; the image stays usable
         input = source;
         result = data;
         variants = results;
+        prior=last;
+        document.querySelector('[data-view="original"]').lastChild.textContent=
+            result?.report.settings.frame || result?.report.settings.tone ? '目标图' : '原图';
         [w,h] = result?.report.map_pixels ?? [input.w,input.h];
         distance.replaceChildren(new Option('线性混色','mixed'));
         result?.report.settings.distances.forEach((d,i) => distance.add(new Option('距地图 '+d+' 格','distance-'+(i+1))));
@@ -579,7 +598,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
         }
         if (result) setTile(tileAt(0,0));
         const preferred = ['original','mixed','map','relief'].includes(preferences.view) ? preferences.view : null;
-        show(!result ? 'original' : keepView ? view : preferred || (data.report.mode==='1:4'?'mixed':'map'));
+        show(!result ? 'original' : keepView ? view : preferred || (data.report.mode==='1:1'?'map':'mixed'));
     }
 
     for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => {
@@ -595,7 +614,7 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
     $('compare').onclick = () => {
         compare = !compare;
         if (compare) split = .5;
-        show(view === 'original' ? (result.report.mode==='1:4'?'mixed':'map') : view);
+        show(view === 'original' ? (result.report.mode==='1:1'?'map':'mixed') : view);
         remember();
     };
     $('grid').onclick = () => {
@@ -679,5 +698,51 @@ export function setupViewer(palette, notify, preferences, savePreferences) {
         surface.style.cursor = '';
     };
     new ResizeObserver(resize).observe(area);
-    return {load, clear, reset, actual, jump};
+    function construction(on,index) {
+        if (on) {
+            if (savedGrid===undefined) savedGrid=grid;
+            grid=true;
+            if (Number.isInteger(index) && result) {
+                const cols=result.report.map_tiles[0];
+                selected=tileAt(index%cols*SIDE,Math.floor(index/cols)*SIDE);
+                setTile(selected);
+            }
+            if (is3d()) show('map');
+        } else if (savedGrid!==undefined) {
+            grid=savedGrid;savedGrid=undefined;
+            if (!grid) {clearPoint();selected=null}
+        }
+        controls();schedule();
+    }
+    function goToTile(row,col) {
+        if (!result) return;
+        if (is3d()) show('map');
+        if (!grid) $('grid').click();
+        $('tileRow').value=row;$('tileCol').value=col;
+        jump();
+    }
+    async function columnsAt(x,y) {
+        if (!result) return null;
+        const active=result,k=factor(active.report.mode),cells=[];
+        for(let j=0;j<k;j++) for(let i=0;i<k;i++) cells.push(columns.at(x*k+i,y*k+j+1));
+        const values=await Promise.all(cells);
+        if (active!==result || !values.every(cell=>cell?.depth && rgb[cell.code])) return null;
+        return values.map((cell,i)=>({...cell,rgb:rgb[cell.code],x:x*k+i%k,z:y*k+Math.floor(i/k)+1,
+            name:active.counts.find(c=>c.m.base===(cell.code>>2))?.m.name ?? '未知材料'}));
+    }
+    function locate(x,y,three,id) {
+        if (!result) return;
+        const k=factor(result.report.mode);
+        id??=Math.floor(k/2)*(k+1);
+        const u=x*k+id%k,v=y*k+Math.floor(id/k);
+        clearPoint();
+        grid=true;selected=tileAt(u,v);setTile(selected);
+        point={x:u,y:v,t:selected};pinned=true;
+        cx=u+.5;cz=v+.5;fitMode=false;scale=Math.max(6,scale);
+        show(three?'relief':'map');
+    }
+    return {load,clear,reset,actual,jump,construction,goToTile,columnsAt,locate,
+        marks:set=>{built=set;schedule()},
+        selection:()=>selected&&result?(selected.row-1)*result.report.map_tiles[0]+selected.col-1:null,
+        tileInfo:(row,col)=>tiles?.get(row+'-'+col)};
 }

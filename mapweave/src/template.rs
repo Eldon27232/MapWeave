@@ -39,6 +39,7 @@ impl Tile {
 
 pub struct Artwork {
     id: [u8; 16],
+    pub input: crate::framing::SourceInfo,
     name: String,
     original: (u32, u32),
     coverage: Option<Vec<u8>>,
@@ -50,10 +51,19 @@ impl Artwork {
         getrandom::fill(&mut id).map_err(|e| format!("无法生成画作 ID   {e}"))?;
         Ok(Self {
             id,
+            input: crate::framing::SourceInfo::srgb(original.0, original.1),
             name,
             original,
             coverage: None,
         })
+    }
+
+    pub(crate) fn set_coverage(&mut self, mask: Vec<u8>) {
+        debug_assert_eq!(
+            mask.len(),
+            (self.original.0 as usize * self.original.1 as usize).div_ceil(8)
+        );
+        self.coverage = Some(mask);
     }
 
     // Capture coverage before white compositing or conversion to 8-bit RGB.

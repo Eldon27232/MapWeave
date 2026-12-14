@@ -19,14 +19,15 @@ internal sealed class Studio : Form
     const string Page = Origin + "index.html";
     const string Images = "*.png;*.jpg;*.jpeg;*.bmp;*.webp";
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
-    static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 3 * 1024 * 1024 };
     readonly string root, ui;
     readonly string scratch = Path.Combine(Path.GetTempPath(), "MapWeave-" + Guid.NewGuid().ToString("N"));
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
     CoreWebView2 Web => view.CoreWebView2;
     string source, sourceRoute, result, resultRoute, resultTitle, savedFolder;
+    string previous, previousRoute, projectCache;
     Process process;
-    bool cancelling, saving;
+    bool cancelling, saving, dirty;
     int sequence;
 
     [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
@@ -69,10 +70,10 @@ internal sealed class Studio : Form
                 await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, profile));
                 if (IsDisposed) return;
                 Configure();
-                Web.NavigationCompleted += (_, e) =>
+                Web.NavigationCompleted += async (_, e) =>
                 {
                     if (!e.IsSuccess || initial == null) return;
-                    try { SelectImage(initial); }
+                    try { await Open(initial); }
                     catch (Exception ex) { Error(ex.Message); }
                     initial = null;
                 };
@@ -130,7 +131,7 @@ internal sealed class Studio : Form
         }
     }
 
-    // Only the private UI tree, one selected file and the completed job are addressable.
+    // The last two results remain addressable for direct A/B comparison.
     string Resolve(string uri)
     {
         if (!uri.StartsWith(Origin,StringComparison.Ordinal)) return null;
@@ -141,6 +142,11 @@ internal sealed class Studio : Form
         {
             path = path.Substring(resultRoute.Length);
             folder = result;
+        }
+        else if (previousRoute != null && path.StartsWith(previousRoute, StringComparison.Ordinal))
+        {
+            path = path.Substring(previousRoute.Length);
+            folder = previous;
         }
         if (path.Contains("\\") || path.Contains(":") || path.Split('/').Any(x=>x==".."||x=="."||x=="")) return null;
         string full = Path.GetFullPath(Path.Combine(folder, path));
@@ -201,15 +207,61 @@ internal sealed class Studio : Form
         if (!IsDisposed && !Disposing && Web != null) Web.PostWebMessageAsJson(Json.Serialize(payload));
     }
     void Error(string message) => Send(new {type="error", message});
-    void SelectImage(string file)
+    async Task Open(string file)
+    {
+        if (!string.Equals(Path.GetExtension(file),".mwproject",StringComparison.OrdinalIgnoreCase)) {
+            SelectImage(file,null,null);
+            return;
+        }
+        var cache=Path.Combine(scratch,"project-"+(++sequence).ToString());
+        saving=true;
+        try
+        {
+            var project=await Task.Run(()=>Project.Open(file,cache));
+            SelectImage(project.Image,project.State,cache);
+        }
+        finally
+        {
+            saving=false;
+            if (cache!=projectCache) RemoveJob(cache);
+        }
+    }
+
+    void SelectImage(string file,object state,string cache)
     {
         file = Path.GetFullPath(file);
         var ext = Path.GetExtension(file).ToLowerInvariant();
         if (!Images.Split(';').Contains("*"+ext) || !File.Exists(file))
             throw new IOException("请选择 PNG、JPEG、BMP 或 WebP 图片。");
+        var oldCache=projectCache;
         source = file;
+        projectCache=cache;
         sourceRoute = "source/" + ++sequence + "/image" + ext;
-        Send(new {type="input",name=Path.GetFileName(file),url=Origin+sourceRoute});
+        Send(new {type="input",name=Path.GetFileName(file),url=Origin+sourceRoute,project=state});
+        if (oldCache!=null && oldCache!=cache) RemoveJob(oldCache);
+    }
+
+    async Task SaveProject(string input,object config,object session)
+    {
+        if (!File.Exists(input)) throw new IOException("请先选择图片。");
+        using (var dialog=new SaveFileDialog {
+            Title="保存工程 · 包含原始图片和编辑记录",
+            FileName=Path.GetFileNameWithoutExtension(input)+".mwproject",
+            Filter="MapWeave 工程|*.mwproject",DefaultExt="mwproject",AddExtension=true,
+            CheckPathExists=true,OverwritePrompt=true,RestoreDirectory=true
+        })
+        {
+            if (dialog.ShowDialog(this)!=DialogResult.OK) { Send(new {type="dismissed"}); return; }
+            var target=dialog.FileName;
+            bool replace=File.Exists(target);
+            saving=true;
+            try
+            {
+                await Task.Run(()=>Project.Save(input,target,config,session,replace));
+                Send(new {type="projectSaved",name=Path.GetFileName(target)});
+            }
+            finally {saving=false;}
+        }
     }
     async void Dispatch(string raw, string dropped)
     {
@@ -217,21 +269,30 @@ internal sealed class Studio : Form
         {
             var m = Json.Deserialize<Dictionary<string,object>>(raw);
             var kind = (string)m["type"];
+            if (kind=="projectDirty") {dirty=true.Equals(m["dirty"]); return;}
             bool demo = m.ContainsKey("demo") && true.Equals(m["demo"]);
             if (kind=="cancel") { Cancel(); return; }
             if (process!=null || saving) return;
             switch(kind)
             {
+                case "openProject":
                 case "open":
-                    using (var dialog = new OpenFileDialog {Title="打开图片", Filter="图片|"+Images, RestoreDirectory=true})
+                    using (var dialog = new OpenFileDialog {
+                        Title=kind=="openProject"?"打开工程":"打开图片或工程",
+                        Filter=kind=="openProject"?"MapWeave 工程|*.mwproject":"图片与工程|"+Images+";*.mwproject|图片|"+Images+"|MapWeave 工程|*.mwproject",
+                        RestoreDirectory=true})
                     {
-                        if (dialog.ShowDialog(this)==DialogResult.OK) SelectImage(dialog.FileName);
+                        if (dialog.ShowDialog(this)==DialogResult.OK) await Open(dialog.FileName);
                         else Send(new {type="dismissed"});
                     }
                     break;
                 case "drop":
                     if (dropped==null) throw new IOException("未取得图片文件，请使用打开图片按钮。");
-                    SelectImage(dropped);
+                    await Open(dropped);
+                    break;
+                case "saveProject":
+                    await SaveProject(demo ? Path.Combine(ui,"demo","original.png") : source,
+                        m["config"], m.ContainsKey("session")?m["session"]:new Dictionary<string,object>());
                     break;
                 case "importMaterials":
                     using (var dialog = new OpenFileDialog {Title="导入材料配置", Filter="材料配置 (*.json)|*.json", RestoreDirectory=true})
@@ -305,7 +366,9 @@ internal sealed class Studio : Form
                 if (cancelling) { Send(new {type="cancelled"}); return; }
                 if (p.ExitCode!=0 || !File.Exists(Path.Combine(output,"index.html")))
                     throw new IOException(failure ?? "地图画生成失败，程序退出码 "+p.ExitCode+"。");
-                var old=result;
+                var old=previous;
+                previous=result;
+                previousRoute=resultRoute;
                 result=output;
                 resultTitle=title;
                 resultRoute="result/"+id+"/";
@@ -342,7 +405,7 @@ internal sealed class Studio : Form
         if (!Directory.Exists(folder)) throw new IOException("请先生成地图画。");
         bool all=kind=="all";
         var title=demo ? "MapWeave" : resultTitle;
-        var sub=mode=="1:1"?"1x1":"1x4";
+        var sub=mode=="1:1"?"1x1":mode=="1:9"?"1x9":"1x4";
         var single=Path.Combine(Directory.Exists(Path.Combine(folder,sub)) ? Path.Combine(folder,sub) : folder,"full.litematic");
         if (!all && !File.Exists(single)) throw new IOException("未找到所选投影。");
         using (var dialog=new SaveFileDialog
@@ -416,6 +479,14 @@ internal sealed class Studio : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (saving) {e.Cancel=true;return;}
+        if (dirty && e.CloseReason==CloseReason.UserClosing &&
+            MessageBox.Show(this,"工程有未保存的更改。仍要关闭并放弃这些更改吗？\n\n已导出的投影不会受到影响。",
+                "MapWeave Studio",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2)!=DialogResult.Yes)
+        {
+            e.Cancel=true;
+            return;
+        }
         Cancel();
         if (process!=null) process.WaitForExit();
         base.OnFormClosing(e);

@@ -1,6 +1,6 @@
 [package]
 name = "mapweave"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -11,6 +11,7 @@ ash = { version = "0.38", default-features = false, features = ["std", "loaded"]
 flate2 = "1"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","bmp","webp"] }
+moxcms = "0.8.2"
 png = "0.18"
 rayon = "1.11"
 serde = { version = "1", features = ["derive"] }
