@@ -1,0 +1,7 @@
+{
+  "required": false,
+  "package": "mwview.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["FrameDataMixin", "PositionMixin", "MapPacketMixin", "LightUpdates", "SamplingTypeAccess"],
+  "injectors": { "defaultRequire": 0 }
+}

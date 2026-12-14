@@ -1,0 +1,62 @@
+#requires -Version 7.0
+# Creates the test mod, not a launcher. Keep this JAR out of normal game profiles.
+param(
+    [Parameter(Mandatory)][string]$GameJar,
+    [Parameter(Mandatory)][string]$LibraryClasspath,
+    [Parameter(Mandatory)][string]$FabricLoader,
+    [Parameter(Mandatory)][string]$FabricApi,
+    [Parameter(Mandatory)][string]$ClientGameTestApi,
+    [Parameter(Mandatory)][string]$ModJar,
+    [ValidateSet('frames','single','large','gpu')][string]$Test='frames',
+    [string]$BuildRoot=(Join-Path $PSScriptRoot '../../build/client-tests')
+)
+$ErrorActionPreference='Stop'
+$run=Join-Path ([IO.Path]::GetFullPath($BuildRoot,$PWD.Path)) ($Test+'-'+[guid]::NewGuid().ToString('N'))
+$classes=Join-Path $run 'classes'
+$null=New-Item -ItemType Directory -Path $classes,"$run/deps"
+$target=(Resolve-Path -LiteralPath $ModJar).Path
+$loader=(Resolve-Path -LiteralPath $FabricLoader).Path
+$api=(Resolve-Path -LiteralPath $FabricApi).Path
+$game=(Resolve-Path -LiteralPath $GameJar).Path
+$testApi=(Resolve-Path -LiteralPath $ClientGameTestApi).Path
+foreach($path in $loader,$api) {
+    $zip=[IO.Compression.ZipFile]::OpenRead($path)
+    try {
+        foreach($item in $zip.Entries) {
+            if($item.FullName -like 'META-INF/jars/*.jar'){
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($item,"$run/deps/$($item.Name)",$true)
+            }
+        }
+    } finally { $zip.Dispose() }
+}
+$cp=@($target,$testApi,$game,$loader,"$run/deps/*",$LibraryClasspath) -join [IO.Path]::PathSeparator
+$meta=@{schemaVersion=1; id='mwviewcheck'; version='1.0.0'; environment='client'}
+if($Test -eq 'gpu') {
+    # This test reads back Blaze3D textures. 26.3 uses RenderPearl instead.
+    $src=(Get-ChildItem -LiteralPath "$PSScriptRoot/../sampling/gpu" -File -Filter '*.java').FullName
+    & "$PSScriptRoot/../sampling/gpu/PrepareProbe.ps1" -TestResourceRoot $classes
+    $entry='checks.FootprintTest'
+} else {
+    $src=@("$PSScriptRoot/FrameTest.java","$PSScriptRoot/FrameProbe.java")
+    $mixins=@('FrameProbe','WallProbe')
+    $entry='checks.FrameTest'
+    if($Test -eq 'single') {
+        $src+="$PSScriptRoot/NoPeer.java"
+        $mixins+='NoPeer'
+    }
+    if($Test -eq 'large') {
+        $src+="$PSScriptRoot/LargeWall.java"
+        $entry='checks.LargeWall'
+    }
+    @{required=$true;package='checks.mixin';compatibilityLevel='JAVA_25';client=$mixins;injectors=@{defaultRequire=1}} |
+        ConvertTo-Json -Depth 5 | Set-Content "$classes/checks.mixins.json" -Encoding utf8NoBOM
+    $meta.mixins=@('checks.mixins.json')
+}
+$meta.entrypoints=@{'fabric-client-gametest'=@($entry)}
+$meta|ConvertTo-Json -Depth 5|Set-Content "$classes/fabric.mod.json" -Encoding utf8NoBOM
+& javac -proc:none --release 25 -encoding UTF-8 -cp $cp -d $classes @src
+if($LASTEXITCODE){throw 'Client GameTest compilation failed'}
+$jar="$run/mwviewcheck-$Test.jar"
+& jar --create --file $jar -C $classes .
+if($LASTEXITCODE){throw 'Client GameTest packaging failed'}
+Write-Output $jar

@@ -1,0 +1,10 @@
+{
+  "required": false,
+  "package": "mwview.server.mixin",
+  "plugin": "mwview.server.ServerPlugin",
+  "priority": 500,
+  "mixinPriority": 500,
+  "compatibilityLevel": "JAVA_25",
+  "mixins": ["FrameEvents", "PositionEvents", "SupportCache", "TrackingCache", "MarkerCache"],
+  "injectors": { "defaultRequire": 0 }
+}

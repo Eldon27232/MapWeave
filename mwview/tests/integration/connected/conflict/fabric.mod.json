@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"third_party","version":"1.0.0","name":"Support probe","environment":"server","mixins":["third.mixins.json"]}

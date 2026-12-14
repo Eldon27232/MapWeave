@@ -1,0 +1,6 @@
+MWView wall mip generation and filtering are adapted from the optimization
+approach and controls of MapMipMapMod 1.3.1 by Jalvaviel (CC0-1.0).
+https://github.com/Jalvaviel/MapMipMapMod/tree/ed2669fd5e27ee53940440bc137897a88db0ce79
+Upstream client and ImmediatelyFast mixins are replaced by MWView-owned
+texture pages and device render passes. No bundled ImmediatelyFast or
+MixinSquared classes. Upstream dedication follows in LICENSE-MapMipMapMod.

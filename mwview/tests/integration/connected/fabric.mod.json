@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"mwviewcheck","version":"1.0.0","name":"MWView isolated server tests","environment":"server","entrypoints":{"fabric-gametest":["checks.WallCheck"]}}

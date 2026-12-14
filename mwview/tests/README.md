@@ -1,0 +1,43 @@
+# MWView 集成验证
+
+只在隔离目录使用测试 JAR；不要放进日常游戏或现有服务端。需要 JDK 25、PowerShell 7、[构建说明](../README.md#构建与验证)中的 `$deps` 和 `$mc`。以下命令均从 `mwview` 目录运行。
+
+## Fabric 专用服务器
+
+`$server` 为解包后的 Minecraft 服务端 JAR，`$serverCp` 包含服务端运行库、ASM 和 Mixin。另备匹配版本的 Fabric GameTest API v1。每次运行创建一个独立目录，写入测试世界、日志与 XML 报告，不需要真实玩家或外部连接。
+
+    $mod = "./build/MWView-1.3.0+mc$mc.jar"
+    $srv = @{ServerJar=$server; LibraryClasspath=$serverCp; FabricLoader=$loader;
+             FabricApi=$api; GameTestApi=$gameTestApi; ModJar=$mod}
+    $scenarios = @('basic','unmodded')
+    if ($mc -eq '26.1.2') { $scenarios += 'connected','conflict' }
+    foreach ($case in $scenarios) {
+        ./tests/integration/RunServerTests.ps1 @srv -Test $case
+    }
+
+- `basic`：原版展示框、地图内容和元数据保留。
+- `unmodded`：未声明支持 MWView 通道的连接不会收到 MWView 包。
+- `connected`：实际卸载重载、拆分合并、改名、换图、方向、比较器、玩家离开与晚加入、原版脏区更新和支撑丢失。
+- `conflict`：模拟第三方 Mixin 改写支撑检测，验证只让出冲突项。后两组仅适用于含额外服务端优化的 26.1.2。
+
+## Fabric 客户端
+
+另备与游戏版本匹配的 Fabric Client GameTest API v1，路径设为 `$clientGameTestApi`。每次选一个场景，打包后脚本输出测试 JAR 的路径：
+
+    $case = 'frames'
+    ./tests/integration/BuildClientTests.ps1 @deps -ClientGameTestApi $clientGameTestApi -ModJar $mod -Test $case
+
+在新的 Fabric 测试实例装入该测试 JAR、MWView、Fabric API 和 Client GameTest API。设置 JVM 参数 `-Dfabric.client.gametest=true -Dfabric.client.gametest.modid=mwviewcheck`。选择已配置 Vulkan 的客户端时可加 `-Dcheck.vulkan=true` 检查当前后端；此参数不切换后端。测试会创建临时单机世界或执行离屏读回。检查客户端退出状态与日志中的 `VERIFY` 行。
+
+| 场景 | 检查内容 |
+| --- | --- |
+| frames | 4 张 MW4、6 张 MW9、2 个普通框，验证内容、旋转、增量编辑与三种命令 |
+| single | 同上，但通过测试 Mixin 停用集成服的伴随协议，需另加 `-Dcheck.nopeer=true` |
+| large | 40 × 23 整墙，920 张全部驻留后继续提交且至少 40 tick 不新增上传 |
+| gpu | **仅 26.1.2**。按生产片元着色器生成测试资源，读取共享与独立图集各级，校验空洞、角点、更新、采样足迹与 CPU 参考值 |
+
+GPU 读回与普通游戏渲染不同，只在测试模组中执行。可选的 `-Dmwtest.timestamps=true` 仅适用于 26.1.2 的 Polydium 1.4.39 时间戳探针。26.3 原生 Vulkan 的渲染 API 不同，不使用此读回探针。
+
+## 1.3.0 验证范围
+
+26.1.2 以 Sodium 0.9.2 + Polydium 1.4.39 的 Vulkan 后端验证，26.3 使用原生 Vulkan。两版均实测了有伴随协议的单机客户端和独立 Fabric 服务端。MW9 修改单个内点后仅新增 1 次上传，右下角修改新增 4 次。26.1.2 另测了客户端单装、920 张整墙、受限纹理页、CPU 生成与 GPU 读回。屏幕像素还受视角、UV 舍入和场景光照影响，不能用纹理一致推断所有视角截图逐像素相同。没有验证所有第三方着色器、驱动和模组组合。

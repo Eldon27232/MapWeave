@@ -1,0 +1,9 @@
+{
+  "required": false,
+  "minVersion": "0.8.7",
+  "package": "moyufu.wallmaps.mixin",
+  "plugin": "moyufu.wallmaps.WallPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ExtractMixin", "EntitySourceMixin", "FrameSubmitMixin", "FrameModelAccess", "MapRendererAccess", "MapTextureMixin", "FastImageFramesMixin", "NameAccess"],
+  "injectors": {"defaultRequire": 1}
+}

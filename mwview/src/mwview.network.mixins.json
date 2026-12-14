@@ -1,0 +1,9 @@
+{
+  "required": false,
+  "package": "mwview.net.mixin",
+  "priority": 500,
+  "mixinPriority": 500,
+  "compatibilityLevel": "JAVA_25",
+  "mixins": ["FrameEvents"],
+  "injectors": { "defaultRequire": 0 }
+}
