@@ -10,7 +10,6 @@ import mwview.client.WallRenderer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
@@ -53,7 +52,6 @@ public final class WallTraversal {
             remaining.remove(index);
         });
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((mc, level) -> clear());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> clear());
         initialized = true;
     }
 
@@ -82,7 +80,8 @@ public final class WallTraversal {
         hidden.clear();
     }
 
-    private static void clear() {
+    /** Client thread only. The renderer serializes disconnect with entity unload. */
+    public static void clear() {
         world = null;
         sequence = 0;
         order.clear();

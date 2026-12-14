@@ -99,8 +99,19 @@ public final class WallRenderer implements ClientModInitializer {
             update();
             if (cache != null) cache.tick();
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((connection, client) -> reset());
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> reset());
+        // Fabric can report channel closure from Netty during clearLevel's
+        // ENTITY_UNLOAD loop. Never clear the traversal index mid-rehash or
+        // free a texture off the client thread. Ignore late work after rejoin.
+        ClientPlayConnectionEvents.DISCONNECT.register((connection, client) -> client.schedule(() -> {
+            var active = client.getConnection();
+            if (active == null || active == connection) disconnect();
+        }));
+        // A replacement connection can win the race with that queued task,
+        // including on the same dimension ID. Do not inherit the old manifest.
+        ClientPlayConnectionEvents.JOIN.register((connection, sender, client) -> client.execute(() -> {
+            if (client.getConnection() == connection) disconnect();
+        }));
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> disconnect());
     }
 
     private static boolean disabled;
@@ -119,6 +130,12 @@ public final class WallRenderer implements ClientModInitializer {
         scene = null;
         disabled = false;
         reload = false;
+    }
+
+    private static void disconnect() {
+        WallClient.disconnected();
+        WallTraversal.clear();
+        reset();
     }
 
     public static void resourcesChanged() { reload = true; }

@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory)][string]$FabricApi,
     [Parameter(Mandatory)][string]$ClientGameTestApi,
     [Parameter(Mandatory)][string]$ModJar,
-    [ValidateSet('frames','single','large','gpu')][string]$Test='frames',
+    [ValidateSet('frames','single','large','disconnect','gpu')][string]$Test='frames',
     [string]$BuildRoot=(Join-Path $PSScriptRoot '../../build/client-tests')
 )
 $ErrorActionPreference='Stop'
@@ -44,9 +44,13 @@ if($Test -eq 'gpu') {
         $src+="$PSScriptRoot/NoPeer.java"
         $mixins+='NoPeer'
     }
-    if($Test -eq 'large') {
+    if($Test -in 'large','disconnect') {
         $src+="$PSScriptRoot/LargeWall.java"
         $entry='checks.LargeWall'
+    }
+    if($Test -eq 'disconnect') {
+        $src+="$PSScriptRoot/DisconnectTest.java"
+        $entry='checks.DisconnectTest'
     }
     @{required=$true;package='checks.mixin';compatibilityLevel='JAVA_25';client=$mixins;injectors=@{defaultRequire=1}} |
         ConvertTo-Json -Depth 5 | Set-Content "$classes/checks.mixins.json" -Encoding utf8NoBOM

@@ -74,7 +74,10 @@ public final class WallServer {
             var peer = PEERS.get(ctx.player().connection);
             if (peer != null) peer.request(request);
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((conn, server) -> PEERS.remove(conn));
+        // Always enqueue, even on the server thread: a disconnect inside send()
+        // must not structurally modify PEERS while tick iterates it.
+        ServerPlayConnectionEvents.DISCONNECT.register((conn, server) ->
+                server.schedule(server.wrapRunnable(() -> PEERS.remove(conn))));
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof ItemFrame frame) observe(level,frame);
         });

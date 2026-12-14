@@ -3,7 +3,6 @@ package mwview.net;
 import java.util.*;
 import mwview.ArtKey;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -47,7 +46,6 @@ public final class WallClient {
         ClientPlayNetworking.registerGlobalReceiver(Wire.Manifest.TYPE,
                 (packet, ctx) -> manifest(ctx.client(), packet));
         ClientPlayNetworking.registerGlobalReceiver(Wire.Pixels.TYPE, (packet, ctx) -> pixels(packet));
-        ClientPlayConnectionEvents.DISCONNECT.register((conn, mc) -> clear());
         ClientTickEvents.END_CLIENT_TICK.register(WallClient::tick);
     }
 
@@ -79,6 +77,13 @@ public final class WallClient {
             MISSING.remove(this);
             revision++;
         }
+    }
+
+    /** Discard per-session notifications along with the outgoing scene. */
+    public static void disconnected() {
+        clear();
+        changedFrames.clear();
+        changedMaps.clear();
     }
 
     private static void clear() {
